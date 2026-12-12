@@ -1,0 +1,7 @@
+[
+ {"id":"recomandate-internet","name":"Recomandate · Internet","names":["Tor Browser","RSS Guard","QuiteRSS","PuTTY","WinSCP","FileZilla","qBittorrent","Thunderbird","Pidgin","HTTrack Website Copier"]},
+ {"id":"recomandate-grafica","name":"Recomandate · Grafică","names":["IrfanView","XnView","XnView MP","GIMP","Inkscape","Paint.NET","FastStone Image Viewer","ImageGlass","Krita","RIOT (Radical Image Optimization Tool)"]},
+ {"id":"recomandate-multimedia","name":"Recomandate · Audio și video","names":["VLC media player","MPC-HC","foobar2000","Audacity","HandBrake","MediaInfo","MP3Tag","AIMP","Shotcut","ScreenToGif"]},
+ {"id":"recomandate-utilitare","name":"Recomandate · Utilitare","names":["7-Zip","Everything","WizTree","Process Explorer","Autoruns","Rufus","HWiNFO","CPU-Z","TreeSize Free","Notepad++","SumatraPDF","KeePass","KeePassXC","Bulk Rename Utility","WinDirStat"]},
+ {"id":"recomandate-birou","name":"Recomandate · Birou și text","names":["Notepad++","SumatraPDF","Calibre","LibreOffice","Typora","Zotero","PDFsam Basic","Sumatra PDF"]}
+]

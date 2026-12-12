@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VALIZA</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1d2330;--card:#fff;--mut:#667085;--acc:#2a6df4;--ok:#1a8f4c;--bad:#c0392b;--bd:#dde1e8}
+@media(prefers-color-scheme:dark){:root{--bg:#12151c;--fg:#e6e9f0;--card:#1b202b;--mut:#9aa3b5;--acc:#6b9cff;--ok:#4cc37e;--bad:#ff7b6b;--bd:#2c3342}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);padding-bottom:210px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--bd);background:var(--card);position:sticky;top:0;z-index:2}
+h1{margin:0;font-size:20px;letter-spacing:.14em}.mut{color:var(--mut);font-size:13px}
+nav button,.btn{border:1px solid var(--bd);background:var(--card);color:var(--fg);padding:7px 13px;border-radius:8px;cursor:pointer;font:inherit}
+nav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.bad{color:var(--bad)}.btn:disabled{opacity:.5;cursor:default}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.card h3{margin:0 0 4px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:14px;padding:10px 14px}
+input[type=text],input[type=number],select{font:inherit;padding:6px 9px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}
+.app{display:flex;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--bd)}
+.app:last-child{border:0}.app .t{font-weight:600}.tag{font-size:12px;border:1px solid var(--bd);border-radius:6px;padding:0 6px;margin-left:6px;color:var(--mut)}
+.ok{color:var(--ok)}#prog{position:fixed;left:0;right:0;bottom:190px;padding:6px 18px;background:var(--card);border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:4px}#prog:empty{display:none}.bar{height:8px;border-radius:4px;background:var(--bd);overflow:hidden}.bar>i{display:block;height:100%;background:var(--acc)}#log{position:fixed;left:0;right:0;bottom:0;height:190px;overflow:auto;margin:0;padding:10px 18px;background:#0e1117;color:#cfd6e4;font:12.5px/1.5 ui-monospace,Consolas,monospace;border-top:2px solid var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>VALIZA</h1><span class="mut" id="stat"></span>
+  <nav class="row" style="margin-left:auto">
+    <button data-tab="bundles" class="on" id="tb">Pachete</button>
+    <button data-tab="catalog" id="tc">Catalog</button>
+    <button data-tab="installed" id="ti">Instalate</button>
+    <button id="lang" title="RO/EN">EN</button>
+  </nav>
+  <button class="btn" id="reindex"></button>
+</header>
+<main>
+  <section id="bundles"></section>
+  <section id="catalog" hidden></section>
+  <section id="installed" hidden></section>
+</main>
+<div id="prog"></div>
+<pre id="log"></pre>
+<script>
+"use strict";
+const TOKEN="__TOKEN__";
+const T={ro:{bundles:"Pachete",catalog:"Catalog",installed:"Instalate",reindex:"Actualizează catalogul",apps:"aplicații",
+ only_os:"doar open-source",only_stealth:"doar fără urme (stealth)",maxmb:"max MB",limit:"maxim aplicații",
+ preview:"Previzualizare",install_bundle:"Instalează pachetul",install:"Instalează",run:"Pornește",remove:"Șterge",backup:"Backup setări",check:"Verifică",rollback:"Versiunea anterioară",nocheck:"Fără amprentă de instalare.",bad:"Fișiere modificate sau lipsă:",good:"Integritate OK.",news:"Noutăți în catalog",pin:"Fixează",unpin:"Fixat ✓",more:"Mai multe",desc:"Descriere",license:"Licență",runs:"Rulează pe",deps:"Dependențe",extract:"Extragere",similar:"Similare",website:"Site autor",update_all:"Actualizează tot",indexing:"Indexare",
+ search:"Caută…",all:"Toate categoriile",nocat:"Catalogul e gol — apasă „Actualizează catalogul” (durează ~20 min, e politicos cu site-ul).",
+ confirm:"Instalez {n} aplicații (~{mb} MB)?",none:"Nimic instalat încă.",manual:"descărcare manuală",page:"pagina",nodl:"fără link"},
+ en:{bundles:"Bundles",catalog:"Catalog",installed:"Installed",reindex:"Refresh catalog",apps:"apps",
+ only_os:"open-source only",only_stealth:"stealth only (no traces)",maxmb:"max MB",limit:"max apps",
+ preview:"Preview",install_bundle:"Install bundle",install:"Install",run:"Run",remove:"Remove",backup:"Back up settings",check:"Verify",rollback:"Previous version",nocheck:"No install fingerprint.",bad:"Modified or missing files:",good:"Integrity OK.",news:"Catalog news",pin:"Pin",unpin:"Pinned ✓",more:"More",desc:"Description",license:"License",runs:"Runs on",deps:"Dependencies",extract:"How to extract",similar:"Similar",website:"Author site",update_all:"Update all",indexing:"Indexing",
+ search:"Search…",all:"All categories",nocat:"Catalog is empty — press “Refresh catalog” (≈20 min, polite to the site).",
+ confirm:"Install {n} apps (~{mb} MB)?",none:"Nothing installed yet.",manual:"manual download",page:"page",nodl:"no link"}};
+let L=localStorage.getItem("vl")||"ro";const t=k=>T[L][k]||k;
+const $=s=>document.querySelector(s);
+const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e[k]=v}for(const c of kids)e.append(c);return e};
+async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Valiza-Token":TOKEN,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});return r.json()}
+let S=null,filt={open_source:false,stealth:false,max_mb:null,limit:null};
+const fcopy=()=>({...filt,max_mb:filt.max_mb||null,limit:filt.limit||null});
+
+function filterBar(){
+  const cb=(k,l)=>{const i=el("input",{type:"checkbox",checked:filt[k],onchange:e=>filt[k]=e.target.checked});return el("label",{},i," "+t(l))};
+  const num=(k,l)=>{const i=el("input",{type:"number",min:1,style:"width:90px",value:filt[k]||"",onchange:e=>filt[k]=e.target.value?+e.target.value:null});return el("label",{},t(l)+" ",i)};
+  return el("div",{class:"card filters"},cb("open_source","only_os"),cb("stealth","only_stealth"),num("max_mb","maxmb"),num("limit","limit"));
+}
+async function renderBundles(){
+  const root=$("#bundles");root.replaceChildren(filterBar());
+  if(!S.apps){root.append(el("p",{class:"mut"},t("nocat")));return}
+  const g=el("div",{class:"grid"});
+  for(const b of S.bundles){
+    const info=el("div",{class:"mut"},b.count+" "+t("apps"));
+    const pv=async()=>{const r=await api("/api/preview",{bundle:b.id,filter:fcopy()});info.textContent=r.error||`${r.count} ${t("apps")} · ~${r.mb} MB`;return r};
+    g.append(el("div",{class:"card"},el("h3",{},b.name),info,el("div",{class:"row",style:"margin-top:10px"},
+      el("button",{class:"btn",onclick:pv},t("preview")),
+      el("button",{class:"btn pri",onclick:async()=>{const r=await pv();if(!r.count||!confirm(t("confirm").replace("{n}",r.count).replace("{mb}",r.mb)))return;const q=await api("/api/install",{bundle:b.id,filter:fcopy()});if(q.error)alert(q.error);poll()}},t("install_bundle")))));
+  }
+  root.append(g);
+}
+let cq={q:"",top:"",sub:"",os:false,stealth:false,off:0};
+const safeUrl=u=>/^https?:\/\//i.test(u||"");
+const link=(u,txt)=>safeUrl(u)?el("a",{href:u,target:"_blank",rel:"noopener noreferrer"},txt):el("span",{},txt);
+function details(id,box){
+  api("/api/app?id="+id).then(r=>{const a=r.app;box.replaceChildren();
+    const row=(k,v)=>{if(v)box.append(el("div",{class:"mut"},el("b",{},k+": "),v))};
+    row(t("desc"),a.description);row(t("license"),a.license);row(t("runs"),a.runs_on);row(t("deps"),a.dependencies);
+    row(t("extract"),a.how_to_extract);row(t("similar"),(a.similar||[]).join(", "));
+    const l=el("div",{class:"row"});if(a.website)l.append(link(a.website,t("website")));l.append(link(a.page_url,t("page")));box.append(l);
+    if(r.installed&&r.installed.signature)row("🔏",r.installed.signature);});
+}
+function appRow(a){
+  const right=a.installed?el("span",{class:"ok"},"✓"):a.dl?el("button",{class:"btn",onclick:async()=>{const x=await api("/api/install",{ids:[a.id]});if(x.error)alert(x.error);poll()}},t("install")):el("span",{class:"mut"},t("nodl"));
+  const det=el("div",{hidden:true,style:"margin-top:6px"});let loaded=false;
+  const nm=el("span",{class:"t",style:"cursor:pointer",onclick:()=>{det.hidden=!det.hidden;if(!det.hidden&&!loaded){loaded=true;details(a.id,det)}}},a.name);
+  return el("div",{class:"app"},el("div",{},el("div",{},nm,el("span",{class:"tag"},a.version),a.license?el("span",{class:"tag"},a.license):"",a.stealth?el("span",{class:"tag"},"stealth"):""),el("div",{class:"mut"},a.desc),el("div",{class:"mut"},a.cats.join(" · ")+(a.size?" · "+a.size:"")),det),right);
+}
+async function renderCatalog(){
+  const root=$("#catalog");root.replaceChildren();cq.off=0;
+  const tops=[...new Set(S.categories.map(c=>c.top))];
+  const subs=S.categories.filter(c=>!cq.top||c.top===cq.top);
+  const q=el("input",{type:"text",placeholder:t("search"),value:cq.q,style:"flex:1;min-width:160px",onkeydown:e=>{if(e.key==="Enter"){cq.q=e.target.value;renderCatalog()}}});
+  const st=el("select",{onchange:e=>{cq.top=e.target.value;cq.sub="";renderCatalog()}},el("option",{value:""},t("all")),...tops.map(x=>el("option",{value:x,selected:x===cq.top},x)));
+  const ss=el("select",{onchange:e=>{cq.sub=e.target.value;renderCatalog()}},el("option",{value:""},"—"),...subs.map(c=>el("option",{value:c.sub,selected:c.sub===cq.sub},c.sub+" ("+c.count+")")));
+  const cb=(k,l)=>el("label",{},el("input",{type:"checkbox",checked:cq[k],onchange:e=>{cq[k]=e.target.checked;renderCatalog()}})," "+t(l));
+  root.append(el("div",{class:"row",style:"margin-bottom:12px"},q,st,ss,cb("os","only_os"),cb("stealth","only_stealth")));
+  api("/api/news").then(n=>{const tot=(n.added||[]).length+(n.updated||[]).length;if(!tot)return;
+    const d=el("details",{class:"card",style:"margin-bottom:12px"},el("summary",{},t("news")+" ("+tot+")"));
+    for(const a of (n.added||[]).slice(0,50))d.append(el("div",{class:"mut"},"+ "+a.name+" "+a.version));
+    for(const u of (n.updated||[]).slice(0,50))d.append(el("div",{class:"mut"},"↑ "+u.name+" "+u.from+" → "+u.to));
+    root.insertBefore(d,root.children[1]||null)}).catch(()=>{});
+  const head=el("div",{class:"mut"});const box=el("div",{class:"card"},head);root.append(box);
+  const more=el("button",{class:"btn",onclick:()=>load()},t("more"));
+  const load=async()=>{const p=new URLSearchParams({q:cq.q,top:cq.top,sub:cq.sub,off:cq.off,os:cq.os?"1":"",stealth:cq.stealth?"1":""});
+    const r=await api("/api/apps?"+p);head.textContent=r.total+" "+t("apps");more.remove();
+    for(const a of r.apps)box.append(appRow(a));cq.off+=r.apps.length;if(cq.off<r.total)box.append(more)};
+  await load();
+}
+function renderInstalled(){
+  const root=$("#installed");root.replaceChildren();
+  if(!S.installed.length){root.append(el("p",{class:"mut"},t("none")));return}
+  if(S.outdated&&S.outdated.length)root.append(el("div",{class:"card",style:"margin-bottom:12px"},el("button",{class:"btn pri",onclick:async()=>{const q=await api("/api/install",{ids:S.outdated});if(q.error)alert(q.error);poll()}},t("update_all")+" ("+S.outdated.length+")")));
+  const groups={};for(const i of S.installed){(groups[(i.cats&&i.cats[0])||"—"]??=[]).push(i)}
+  for(const cat of Object.keys(groups).sort()){
+    const box=el("div",{class:"card",style:"margin-bottom:12px"},el("h3",{},cat+" ("+groups[cat].length+")"));
+    for(const i of groups[cat]){
+      box.append(el("div",{class:"app"},el("div",{},el("span",{class:"t"},i.name),el("span",{class:"tag"},i.version),S.outdated&&S.outdated.includes(i.id)?el("span",{class:"tag ok"},"↑"):"",el("div",{class:"mut"},i.exe||"—")),
+        el("div",{class:"row"},el("button",{class:"btn pri",disabled:!i.exe,onclick:async()=>{const r=await api("/api/run",{id:i.id});if(r.error)alert(r.error)}},t("run")),
+        el("button",{class:"btn",onclick:async()=>{const r=await api("/api/check",{id:i.id});alert(r.error||(!r.checked?t("nocheck"):(r.modified.length||r.missing.length)?t("bad")+"\n"+r.modified.concat(r.missing).join("\n"):t("good")))}},t("check")),
+        el("button",{class:"btn",onclick:async()=>{const r=await api("/api/rollback",{id:i.id});alert(r.error||r.msg);load()}},t("rollback")),
+        el("button",{class:"btn",onclick:async()=>{await api("/api/pin",{id:i.id});load()}},i.pinned?t("unpin"):t("pin")),
+        el("button",{class:"btn",onclick:async()=>{const r=await api("/api/backup",{id:i.id});alert(r.error||r.msg)}},t("backup")),
+        el("button",{class:"btn bad",onclick:async()=>{if(!confirm(i.name+"?"))return;const r=await api("/api/uninstall",{id:i.id});if(r.error)alert(r.error);load()}},t("remove")))));
+    }
+    root.append(box);
+  }
+}
+let tab="bundles";
+function show(){for(const id of["bundles","catalog","installed"]){$("#"+id).hidden=id!==tab}
+  document.querySelectorAll("nav button[data-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
+  $("#tb").textContent=t("bundles");$("#tc").textContent=t("catalog");$("#ti").textContent=t("installed");$("#reindex").textContent=t("reindex");$("#lang").textContent=L==="ro"?"EN":"RO";
+  $("#stat").textContent=S?S.apps+" "+t("apps")+(S.generated?" · "+new Date(S.generated*1000).toLocaleDateString():""):"";
+  if(tab==="bundles")renderBundles();else if(tab==="catalog")renderCatalog();else renderInstalled()}
+async function load(){S=await api("/api/state");show()}
+document.querySelectorAll("nav button[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;show()});
+$("#lang").onclick=()=>{L=L==="ro"?"en":"ro";localStorage.setItem("vl",L);show()};
+$("#reindex").onclick=async()=>{const r=await api("/api/index",{});if(r.error)alert(r.error);poll()};
+let since=0,polling=false;
+async function showProg(){const r=await api("/api/progress");const box=$("#prog");box.replaceChildren();
+  if(r.index&&r.index.total){const pc=Math.floor(r.index.done*100/r.index.total);box.append(el("div",{},el("span",{class:"mut"},t("indexing")+" "+r.index.done+"/"+r.index.total+" — "+r.index.label),el("div",{class:"bar"},el("i",{style:"width:"+pc+"%"}))))}
+  for(const p of r.items){if(!p.total)continue;const pc=Math.floor(p.done*100/p.total);box.append(el("div",{},el("span",{class:"mut"},p.name+" — "+pc+"% ("+(p.done/1048576).toFixed(1)+"/"+(p.total/1048576).toFixed(1)+" MB)"),el("div",{class:"bar"},el("i",{style:"width:"+pc+"%"}))))}}
+async function poll(){if(polling)return;polling=true;try{for(;;){const r=await api("/api/log?since="+since);if(r.lines.length){const l=$("#log");l.append(r.lines.join("\n")+"\n");l.scrollTop=l.scrollHeight}since=r.next;await showProg();if(!r.busy)break;await new Promise(x=>setTimeout(x,1000))}}finally{polling=false;load()}}
+load();poll();
+</script>
+</body>
+</html>

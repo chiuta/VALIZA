@@ -1,0 +1,49 @@
+[package]
+name = "valiza"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0"
+authors = ["Alexandru-Ionuț Chiuță <alexio@trom.tf>"]
+description = "Portable-software platform: indexes PortableFreeware.com and installs apps in category bundles"
+repository = "https://github.com/chiuta/valiza"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
+hex = "0.4.3"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls", "json"] }
+scraper = "0.29.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sevenz-rust2 = "0.28.0"
+sha2 = "0.11.3"
+tiny_http = "0.12.0"
+url = "2.5.9"
+walkdir = "3.1.0"
+zip = "9.9.0"
+
+[[bin]]
+name = "valiza"
+path = "src/main.rs"
+
+[[bin]]
+name = "valiza-tray"
+path = "src/bin/valiza-tray.rs"
+required-features = ["tray"]
+
+[features]
+default = []
+# Windows tray launcher: cargo build --release --features tray
+tray = ["dep:tray-icon", "dep:tao"]
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+
+[target."cfg(windows)".dependencies]
+tao = { version = "0.37.3", optional = true }
+tray-icon = { version = "0.26.1", optional = true }

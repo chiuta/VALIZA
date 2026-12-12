@@ -1,0 +1,41 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-26.04, name: linux-x64, features: "", files: "valiza" }
+          - { os: windows-latest, name: windows-x64, features: "--features tray", files: "valiza.exe valiza-tray.exe" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release ${{ matrix.features }}
+      - name: Package
+        shell: bash
+        run: |
+          cd target/release
+          python3 -m zipfile -c ../../valiza-${{ matrix.name }}.zip ${{ matrix.files }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: valiza-${{ matrix.name }}
+          path: valiza-${{ matrix.name }}.zip
+  release:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Checksums and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create "${{ github.ref_name }}" *.zip SHA256SUMS.txt --repo "${{ github.repository }}" --generate-notes
