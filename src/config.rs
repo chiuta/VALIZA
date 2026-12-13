@@ -27,8 +27,22 @@ fn file(p: &Paths) -> std::path::PathBuf {
     p.data().join("config.json")
 }
 
+impl Config {
+    /// Bring hand-edited values back into the ranges `set` enforces.
+    pub fn sanitized(mut self) -> Config {
+        self.jobs = self.jobs.clamp(1, 8);
+        self.index_delay_ms = self.index_delay_ms.max(500);
+        self.auto_update_hours = self.auto_update_hours.min(24 * 30);
+        self
+    }
+}
+
 pub fn load(p: &Paths) -> Config {
-    std::fs::read_to_string(file(p)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    std::fs::read_to_string(file(p))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Config>(&s).ok())
+        .map(Config::sanitized)
+        .unwrap_or_default()
 }
 
 pub fn save(p: &Paths, c: &Config) -> Result<()> {
@@ -41,7 +55,7 @@ pub fn auto_update_due_in(c: &Config, last_unix: u64, now: u64) -> Option<u64> {
     if c.auto_update_hours == 0 {
         return None;
     }
-    Some((last_unix + c.auto_update_hours * 3600).saturating_sub(now))
+    Some(last_unix.saturating_add(c.auto_update_hours.saturating_mul(3600)).saturating_sub(now))
 }
 
 pub fn set(c: &mut Config, key: &str, val: &str) -> Result<()> {
@@ -81,5 +95,16 @@ mod tests {
         // partial files fall back to defaults
         let p: Config = serde_json::from_str(r#"{"jobs":5}"#).unwrap();
         assert_eq!((p.jobs, p.index_delay_ms), (5, 2000));
+    }
+
+    #[test]
+    fn hand_edited_values_are_sanitized() {
+        let c: Config = serde_json::from_str(r#"{"jobs":0,"index_delay_ms":1,"auto_update_hours":99999999999999}"#).unwrap();
+        let c = c.sanitized();
+        assert_eq!((c.jobs, c.index_delay_ms, c.auto_update_hours), (1, 500, 720));
+        let huge = Config { auto_update_hours: u64::MAX, ..Config::default() };
+        assert!(auto_update_due_in(&huge, u64::MAX, 0).is_some());
+        let big: Config = serde_json::from_str(r#"{"jobs":500}"#).unwrap();
+        assert_eq!(big.sanitized().jobs, 8);
     }
 }
