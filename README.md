@@ -38,3 +38,7 @@ Apache-2.0 — [LICENSE](LICENSE)
 - Raportarea vulnerabilităților: vezi [SECURITY.md](SECURITY.md) (alexio@trom.tf).
 - Dependențele sunt urmărite de Dependabot (`.github/dependabot.yml`); actualizările de versiune majoră sunt excluse automat.
 - Licență: Apache-2.0.
+
+## Audit dependențe (cargo audit, 2026-12-18)
+
+`cargo update` (19 pachete, patch/minor); `cargo audit`: 0 vulnerabilități. Rămân doar avertismente: `glib 0.18.5` (unsound, RUSTSEC-2024-0429; vine din GTK3/tauri-stack, necesită salt major) și `proc-macro-error` (nemenținut). Alerta Dependabot #1 nu a putut fi citită prin API (403); lockfile-ul curent nu mai conține advisory-uri cunoscute.
