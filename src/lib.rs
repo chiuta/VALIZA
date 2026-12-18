@@ -31,11 +31,20 @@ pub struct Summary {
 
 /// Install a list of apps with `jobs` parallel workers; a failure never stops the rest of the bundle.
 /// On a terminal, a live progress line is shown on stderr.
-pub fn install_many(paths: &Paths, apps: &[&App], jobs: usize, log: &(dyn Fn(String) + Sync)) -> Summary {
+pub fn install_many(
+    paths: &Paths,
+    apps: &[&App],
+    jobs: usize,
+    log: &(dyn Fn(String) + Sync),
+) -> Summary {
     use std::io::{IsTerminal, Write};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     let next = AtomicUsize::new(0);
-    let (ok, manual, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+    let (ok, manual, failed) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
     let workers = jobs.clamp(1, 8).min(apps.len().max(1));
     let done = AtomicBool::new(false);
     let tty = std::io::stderr().is_terminal();
@@ -47,7 +56,13 @@ pub fn install_many(paths: &Paths, apps: &[&App], jobs: usize, log: &(dyn Fn(Str
                         let i = next.fetch_add(1, SeqCst);
                         let Some(a) = apps.get(i) else { break };
                         log(format!("[{}/{}] {}", i + 1, apps.len(), a.name));
-                        let mut l = |s: String| log(if workers > 1 { format!("[{}] {s}", a.name) } else { s });
+                        let mut l = |s: String| {
+                            log(if workers > 1 {
+                                format!("[{}] {s}", a.name)
+                            } else {
+                                s
+                            })
+                        };
                         match install::install_app(paths, a, &mut l) {
                             Ok(_) => ok.fetch_add(1, SeqCst),
                             Err(e) => match e.downcast_ref::<install::Manual>() {
@@ -71,7 +86,15 @@ pub fn install_many(paths: &Paths, apps: &[&App], jobs: usize, log: &(dyn Fn(Str
                     let parts: Vec<String> = install::progress_snapshot()
                         .iter()
                         .filter(|p| p.total > 0)
-                        .map(|p| format!("{} {}% ({:.1}/{:.1} MB)", p.name, p.done * 100 / p.total, p.done as f64 / 1048576.0, p.total as f64 / 1048576.0))
+                        .map(|p| {
+                            format!(
+                                "{} {}% ({:.1}/{:.1} MB)",
+                                p.name,
+                                p.done * 100 / p.total,
+                                p.done as f64 / 1048576.0,
+                                p.total as f64 / 1048576.0
+                            )
+                        })
                         .collect();
                     if !parts.is_empty() {
                         eprint!("\r\x1b[2K{}", parts.join(" | "));
@@ -87,6 +110,9 @@ pub fn install_many(paths: &Paths, apps: &[&App], jobs: usize, log: &(dyn Fn(Str
         }
         done.store(true, SeqCst);
     });
-    Summary { ok: ok.load(SeqCst), manual: manual.load(SeqCst), failed: failed.load(SeqCst) }
+    Summary {
+        ok: ok.load(SeqCst),
+        manual: manual.load(SeqCst),
+        failed: failed.load(SeqCst),
+    }
 }
-

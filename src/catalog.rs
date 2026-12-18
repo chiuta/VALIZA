@@ -41,7 +41,13 @@ impl Paths {
         self.data().join("bundles.json")
     }
     pub fn ensure(&self) -> Result<()> {
-        for d in [self.data(), self.apps(), self.backups(), self.cache().join("html"), self.cache().join("downloads")] {
+        for d in [
+            self.data(),
+            self.apps(),
+            self.backups(),
+            self.cache().join("html"),
+            self.cache().join("downloads"),
+        ] {
             std::fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
         }
         Ok(())
@@ -77,19 +83,32 @@ impl Catalog {
     pub fn find(&self, q: &str) -> Result<&App> {
         let ql = q.trim().to_lowercase();
         if let Ok(id) = ql.parse::<u32>()
-            && let Some(a) = self.by_id(id) {
-                return Ok(a);
-            }
-        if let Some(a) = self.apps.iter().find(|a| a.slug() == ql || a.name.to_lowercase() == ql) {
+            && let Some(a) = self.by_id(id)
+        {
             return Ok(a);
         }
-        let hits: Vec<&App> = self.apps.iter().filter(|a| a.name.to_lowercase().contains(&ql)).collect();
+        if let Some(a) = self
+            .apps
+            .iter()
+            .find(|a| a.slug() == ql || a.name.to_lowercase() == ql)
+        {
+            return Ok(a);
+        }
+        let hits: Vec<&App> = self
+            .apps
+            .iter()
+            .filter(|a| a.name.to_lowercase().contains(&ql))
+            .collect();
         match hits.len() {
             0 => anyhow::bail!("no app matches '{q}'"),
             1 => Ok(hits[0]),
             _ => anyhow::bail!(
                 "'{q}' is ambiguous: {}",
-                hits.iter().take(8).map(|a| format!("{} ({})", a.name, a.id)).collect::<Vec<_>>().join(", ")
+                hits.iter()
+                    .take(8)
+                    .map(|a| format!("{} ({})", a.name, a.id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         }
     }
@@ -102,8 +121,10 @@ impl Catalog {
                 (ql.is_empty()
                     || a.name.to_lowercase().contains(&ql)
                     || a.description.to_lowercase().contains(&ql))
-                    && top.is_none_or(|t| a.categories.iter().any(|c| c.top.eq_ignore_ascii_case(t)))
-                    && sub.is_none_or(|s| a.categories.iter().any(|c| c.sub.eq_ignore_ascii_case(s)))
+                    && top
+                        .is_none_or(|t| a.categories.iter().any(|c| c.top.eq_ignore_ascii_case(t)))
+                    && sub
+                        .is_none_or(|s| a.categories.iter().any(|c| c.sub.eq_ignore_ascii_case(s)))
             })
             .collect()
     }

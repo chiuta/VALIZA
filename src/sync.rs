@@ -47,24 +47,37 @@ pub fn plan(cat: &Catalog, p: &Paths, m: &Manifest, inst: &[Installed]) -> Plan 
             Err(_) => plan.missing.push(n.clone()),
         }
     }
-    let excluded: Vec<u32> = m.exclude.iter().filter_map(|n| cat.find(n).ok().map(|a| a.id)).collect();
+    let excluded: Vec<u32> = m
+        .exclude
+        .iter()
+        .filter_map(|n| cat.find(n).ok().map(|a| a.id))
+        .collect();
     want.retain(|id| !excluded.contains(id));
     want.sort_unstable();
     want.dedup();
     for id in &want {
         match inst.iter().find(|i| i.id == *id) {
             None => plan.install.push(*id),
-            Some(i) if !i.pinned && cat.by_id(*id).is_some_and(|a| a.version != i.version) => plan.update.push(*id),
+            Some(i) if !i.pinned && cat.by_id(*id).is_some_and(|a| a.version != i.version) => {
+                plan.update.push(*id)
+            }
             _ => {}
         }
     }
-    plan.prune = inst.iter().filter(|i| !want.contains(&i.id) && !i.pinned).map(|i| i.id).collect();
+    plan.prune = inst
+        .iter()
+        .filter(|i| !want.contains(&i.id) && !i.pinned)
+        .map(|i| i.id)
+        .collect();
     plan
 }
 
 /// A manifest describing what is installed right now.
 pub fn from_installed(inst: &[Installed]) -> Manifest {
-    Manifest { apps: inst.iter().map(|i| i.id.to_string()).collect(), ..Default::default() }
+    Manifest {
+        apps: inst.iter().map(|i| i.id.to_string()).collect(),
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]
@@ -74,30 +87,62 @@ mod tests {
 
     fn app(id: u32, name: &str, top: &str, v: &str) -> App {
         App {
-            id, name: name.into(), version: v.into(),
-            categories: vec![Category { sc: Some(1), top: top.into(), sub: "x".into() }],
-            downloads: vec![Download { label: "d".into(), url: "http://x/".into(), arch: Arch::Any }],
+            id,
+            name: name.into(),
+            version: v.into(),
+            categories: vec![Category {
+                sc: Some(1),
+                top: top.into(),
+                sub: "x".into(),
+            }],
+            downloads: vec![Download {
+                label: "d".into(),
+                url: "http://x/".into(),
+                arch: Arch::Any,
+            }],
             ..Default::default()
         }
     }
 
     fn rec(id: u32, v: &str, pinned: bool) -> Installed {
         Installed {
-            id, slug: format!("a-{id}"), name: format!("A{id}"), version: v.into(), exe: None, sha256: String::new(),
-            source_url: String::new(), installed_unix: 0, cats: vec![], signature: None, pinned,
+            id,
+            slug: format!("a-{id}"),
+            name: format!("A{id}"),
+            version: v.into(),
+            exe: None,
+            sha256: String::new(),
+            source_url: String::new(),
+            installed_unix: 0,
+            cats: vec![],
+            signature: None,
+            pinned,
         }
     }
 
     #[test]
     fn plans_install_update_prune() {
         let cat = Catalog {
-            categories: vec![CatInfo { sc: 1, top: "Internet".into(), sub: "x".into(), count: 3 }],
-            apps: vec![app(1, "One", "Internet", "2"), app(2, "Two", "Internet", "1"), app(3, "Three", "Games", "1"), app(4, "Four", "Games", "1")],
+            categories: vec![CatInfo {
+                sc: 1,
+                top: "Internet".into(),
+                sub: "x".into(),
+                count: 3,
+            }],
+            apps: vec![
+                app(1, "One", "Internet", "2"),
+                app(2, "Two", "Internet", "1"),
+                app(3, "Three", "Games", "1"),
+                app(4, "Four", "Games", "1"),
+            ],
             ..Default::default()
         };
         let p = Paths::new(std::env::temp_dir().join("valiza-sync-none"));
         let m = Manifest {
-            bundles: vec![BundleRef { id: "internet".into(), ..Default::default() }],
+            bundles: vec![BundleRef {
+                id: "internet".into(),
+                ..Default::default()
+            }],
             apps: vec!["Three".into(), "Nope".into()],
             exclude: vec!["Two".into()],
         };

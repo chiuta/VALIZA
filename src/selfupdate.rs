@@ -13,7 +13,8 @@ const MAX_BYTES: u64 = 300 * 1024 * 1024;
 
 fn api_url() -> String {
     // VALIZA_UPDATE_API lets tests (or a mirror) point somewhere else
-    std::env::var("VALIZA_UPDATE_API").unwrap_or_else(|_| format!("https://api.github.com/repos/{REPO}/releases/latest"))
+    std::env::var("VALIZA_UPDATE_API")
+        .unwrap_or_else(|_| format!("https://api.github.com/repos/{REPO}/releases/latest"))
 }
 
 pub fn parse_version(s: &str) -> Vec<u64> {
@@ -68,13 +69,20 @@ pub fn latest() -> Result<Option<Release>> {
     Ok(pick.map(|a| Release {
         tag,
         name: a["name"].as_str().unwrap_or_default().to_string(),
-        url: a["browser_download_url"].as_str().unwrap_or_default().to_string(),
+        url: a["browser_download_url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         sha256: asset_sha256(&client, &assets, a),
     }))
 }
 
 fn bin_names() -> [&'static str; 2] {
-    if cfg!(windows) { ["valiza.exe", "valiza-tray.exe"] } else { ["valiza", "valiza-tray"] }
+    if cfg!(windows) {
+        ["valiza.exe", "valiza-tray.exe"]
+    } else {
+        ["valiza", "valiza-tray"]
+    }
 }
 
 /// Swap `new` into `cur`, keeping the old file as `<cur>.old` (rolled back on failure).
@@ -99,18 +107,27 @@ pub fn run(check_only: bool, log: &dyn Fn(String)) -> Result<()> {
         log(format!("Ești la zi (v{local})."));
         return Ok(());
     }
-    log(format!("Versiune nouă: {} (acum v{local}) — {}", r.tag, r.name));
+    log(format!(
+        "Versiune nouă: {} (acum v{local}) — {}",
+        r.tag, r.name
+    ));
     if check_only {
         return Ok(());
     }
-    let expected = r.sha256.clone().context("release fără sumă SHA-256 publicată — refuz să instalez ceva neverificabil")?;
+    let expected = r
+        .sha256
+        .clone()
+        .context("release fără sumă SHA-256 publicată — refuz să instalez ceva neverificabil")?;
     let client = http_client()?;
     let mut resp = client.get(&r.url).send()?.error_for_status()?;
     let mut bytes = Vec::new();
     resp.by_ref().take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() as u64 <= MAX_BYTES, "fișier prea mare");
     let got = hex::encode(Sha256::digest(&bytes));
-    anyhow::ensure!(got.eq_ignore_ascii_case(&expected), "SHA-256 nu corespunde (așteptat {expected}, primit {got}) — actualizare oprită");
+    anyhow::ensure!(
+        got.eq_ignore_ascii_case(&expected),
+        "SHA-256 nu corespunde (așteptat {expected}, primit {got}) — actualizare oprită"
+    );
     log("✓ SHA-256 verificat".into());
 
     let cur = std::env::current_exe()?;
@@ -120,7 +137,12 @@ pub fn run(check_only: bool, log: &dyn Fn(String)) -> Result<()> {
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes))?;
         for i in 0..z.len() {
             let mut e = z.by_index(i)?;
-            let Some(file) = e.enclosed_name().and_then(|p| p.file_name().map(|f| f.to_string_lossy().to_string())) else { continue };
+            let Some(file) = e
+                .enclosed_name()
+                .and_then(|p| p.file_name().map(|f| f.to_string_lossy().to_string()))
+            else {
+                continue;
+            };
             if bin_names().contains(&file.as_str()) && dir.join(&file).exists() {
                 let tmp = dir.join(format!("{file}.new"));
                 std::io::copy(&mut e, &mut std::fs::File::create(&tmp)?)?;
@@ -128,7 +150,10 @@ pub fn run(check_only: bool, log: &dyn Fn(String)) -> Result<()> {
             }
         }
     } else {
-        let tmp = dir.join(format!("{}.new", cur.file_name().unwrap_or_default().to_string_lossy()));
+        let tmp = dir.join(format!(
+            "{}.new",
+            cur.file_name().unwrap_or_default().to_string_lossy()
+        ));
         std::fs::write(&tmp, &bytes)?;
         staged.push((cur.clone(), tmp));
     }

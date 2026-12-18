@@ -35,14 +35,22 @@ pub fn pe_signature_present(path: &Path) -> Option<bool> {
     f.seek(SeekFrom::Start(pe + 24 + dd + 4 * 8)).ok()?;
     let mut e = [0u8; 8];
     f.read_exact(&mut e).ok()?;
-    let (off, size) = (u32::from_le_bytes(e[..4].try_into().ok()?), u32::from_le_bytes(e[4..].try_into().ok()?));
+    let (off, size) = (
+        u32::from_le_bytes(e[..4].try_into().ok()?),
+        u32::from_le_bytes(e[4..].try_into().ok()?),
+    );
     Some(off != 0 && size != 0)
 }
 
 #[cfg(windows)]
 fn validate(path: &Path) -> Option<String> {
     let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-AuthenticodeSignature -LiteralPath $env:VALIZA_P).Status"])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-AuthenticodeSignature -LiteralPath $env:VALIZA_P).Status",
+        ])
         .env("VALIZA_P", path)
         .output()
         .ok()?;
@@ -65,8 +73,15 @@ pub struct SigInfo {
 impl SigInfo {
     pub fn of(path: &Path) -> SigInfo {
         let embedded = pe_signature_present(path);
-        let validated = if embedded == Some(true) { validate(path) } else { None };
-        SigInfo { embedded, validated }
+        let validated = if embedded == Some(true) {
+            validate(path)
+        } else {
+            None
+        };
+        SigInfo {
+            embedded,
+            validated,
+        }
     }
 
     /// Valid on Windows; on other systems an embedded signature is the best we can show.

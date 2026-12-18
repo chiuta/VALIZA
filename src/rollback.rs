@@ -18,7 +18,11 @@ fn prev_rec_path(p: &Paths, slug: &str) -> PathBuf {
 }
 
 fn manifest(p: &Paths, slug: &str, prev: bool) -> PathBuf {
-    p.data().join("manifests").join(if prev { format!("{slug}.prev.json") } else { format!("{slug}.json") })
+    p.data().join("manifests").join(if prev {
+        format!("{slug}.prev.json")
+    } else {
+        format!("{slug}.json")
+    })
 }
 
 /// The record of the version that a rollback would restore.
@@ -74,7 +78,10 @@ pub fn drop_all(p: &Paths) -> u64 {
 
 /// Swap current and previous version. Returns (version rolled back from, version now active).
 pub fn rollback(p: &Paths, id: u32) -> Result<(String, String)> {
-    let cur = install::load_installed(p).into_iter().find(|i| i.id == id).context("aplicația nu este instalată")?;
+    let cur = install::load_installed(p)
+        .into_iter()
+        .find(|i| i.id == id)
+        .context("aplicația nu este instalată")?;
     let prev = previous(p, &cur.slug).context("nu există o versiune anterioară păstrată")?;
     let saved = backup::backup(p, id)?; // the user's current settings
     let dir = p.apps().join(&cur.slug);
@@ -87,8 +94,14 @@ pub fn rollback(p: &Paths, id: u32) -> Result<(String, String)> {
         return Err(e.into());
     }
     std::fs::rename(&tmp, &pd)?;
-    write_atomic(&prev_rec_path(p, &cur.slug), &serde_json::to_vec_pretty(&cur)?)?;
-    let restored = Installed { pinned: cur.pinned, ..prev.clone() };
+    write_atomic(
+        &prev_rec_path(p, &cur.slug),
+        &serde_json::to_vec_pretty(&cur)?,
+    )?;
+    let restored = Installed {
+        pinned: cur.pinned,
+        ..prev.clone()
+    };
     install::with_installed(p, |v| {
         v.retain(|i| i.id != id);
         v.push(restored);
@@ -118,8 +131,17 @@ mod tests {
 
     fn rec(v: &str) -> Installed {
         Installed {
-            id: 1, slug: "demo-1".into(), name: "Demo".into(), version: v.into(), exe: None, sha256: String::new(),
-            source_url: String::new(), installed_unix: 0, cats: vec![], signature: None, pinned: false,
+            id: 1,
+            slug: "demo-1".into(),
+            name: "Demo".into(),
+            version: v.into(),
+            exe: None,
+            sha256: String::new(),
+            source_url: String::new(),
+            installed_unix: 0,
+            cats: vec![],
+            signature: None,
+            pinned: false,
         }
     }
 
@@ -138,7 +160,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("app.bin"), b"v2").unwrap();
         backup::write_manifest(&p, "demo-1", &dir).unwrap();
-        std::fs::write(p.installed_file(), serde_json::to_vec(&vec![rec("2")]).unwrap()).unwrap();
+        std::fs::write(
+            p.installed_file(),
+            serde_json::to_vec(&vec![rec("2")]).unwrap(),
+        )
+        .unwrap();
         std::fs::write(dir.join("my.ini"), b"mine").unwrap(); // user setting made on v2
 
         assert_eq!(rollback(&p, 1).unwrap(), ("2".into(), "1".into()));

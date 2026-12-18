@@ -15,7 +15,11 @@ fn icon() -> Result<Icon> {
     for y in 0..h {
         for x in 0..w {
             let edge = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
-            let (r, g, b) = if edge { (255, 255, 255) } else { (42, 109, 244) };
+            let (r, g, b) = if edge {
+                (255, 255, 255)
+            } else {
+                (42, 109, 244)
+            };
             px.extend_from_slice(&[r, g, b, 255]);
         }
     }
@@ -27,18 +31,38 @@ fn build(paths: &Paths) -> Result<Menu> {
     let inst = install::load_installed(paths);
     let groups = menu::group(&inst);
     if groups.is_empty() {
-        m.append(&MenuItem::with_id("none", "(nicio aplicație instalată)", false, None))?;
+        m.append(&MenuItem::with_id(
+            "none",
+            "(nicio aplicație instalată)",
+            false,
+            None,
+        ))?;
     }
     for (cat, apps) in groups {
         let sub = Submenu::new(&cat, true);
         for a in apps {
-            sub.append(&MenuItem::with_id(format!("run:{}", a.id), &a.name, true, None))?;
+            sub.append(&MenuItem::with_id(
+                format!("run:{}", a.id),
+                &a.name,
+                true,
+                None,
+            ))?;
         }
         m.append(&sub)?;
     }
     m.append(&PredefinedMenuItem::separator())?;
-    m.append(&MenuItem::with_id("web", "Deschide interfața web", true, None))?;
-    m.append(&MenuItem::with_id("update", "Actualizează acum", true, None))?;
+    m.append(&MenuItem::with_id(
+        "web",
+        "Deschide interfața web",
+        true,
+        None,
+    ))?;
+    m.append(&MenuItem::with_id(
+        "update",
+        "Actualizează acum",
+        true,
+        None,
+    ))?;
     m.append(&MenuItem::with_id("reload", "Reîncarcă meniul", true, None))?;
     m.append(&MenuItem::with_id("quit", "Ieșire", true, None))?;
     Ok(m)
@@ -51,8 +75,16 @@ fn stamp(paths: &Paths) -> std::path::PathBuf {
 /// Start `valiza update` without a console window; pinned apps are skipped by the CLI itself.
 fn spawn_update(paths: &Paths) {
     use std::os::windows::process::CommandExt;
-    if let Some(exe) = std::env::current_exe().ok().map(|p| p.with_file_name("valiza.exe")) {
-        let _ = std::process::Command::new(exe).arg("--root").arg(&paths.root).arg("update").creation_flags(0x0800_0000).spawn();
+    if let Some(exe) = std::env::current_exe()
+        .ok()
+        .map(|p| p.with_file_name("valiza.exe"))
+    {
+        let _ = std::process::Command::new(exe)
+            .arg("--root")
+            .arg(&paths.root)
+            .arg("update")
+            .creation_flags(0x0800_0000)
+            .spawn();
     }
     let _ = std::fs::write(stamp(paths), now_unix().to_string());
 }
@@ -66,9 +98,14 @@ pub fn run(paths: Paths) -> Result<()> {
         .build()?;
     let rx = MenuEvent::receiver();
     event_loop.run(move |_e, _t, cf| {
-        *cf = ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(250));
+        *cf = ControlFlow::WaitUntil(
+            std::time::Instant::now() + std::time::Duration::from_millis(250),
+        );
         // timed background update (settings are re-read so `valiza config set` takes effect live)
-        let last = std::fs::read_to_string(stamp(&paths)).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        let last = std::fs::read_to_string(stamp(&paths))
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+            .unwrap_or(0);
         if config::auto_update_due_in(&config::load(&paths), last, now_unix()) == Some(0) {
             spawn_update(&paths);
         }
@@ -79,7 +116,10 @@ pub fn run(paths: Paths) -> Result<()> {
             } else if id == "web" {
                 // the CLI sits next to this launcher; run it without a console window
                 use std::os::windows::process::CommandExt;
-                if let Some(exe) = std::env::current_exe().ok().map(|p| p.with_file_name("valiza.exe")) {
+                if let Some(exe) = std::env::current_exe()
+                    .ok()
+                    .map(|p| p.with_file_name("valiza.exe"))
+                {
                     let _ = std::process::Command::new(exe)
                         .arg("--root")
                         .arg(&paths.root)

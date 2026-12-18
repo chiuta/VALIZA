@@ -19,7 +19,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { jobs: 3, require_signed: false, extract_installers: false, index_delay_ms: 2000, auto_update_hours: 0 }
+        Config {
+            jobs: 3,
+            require_signed: false,
+            extract_installers: false,
+            index_delay_ms: 2000,
+            auto_update_hours: 0,
+        }
     }
 }
 
@@ -28,7 +34,10 @@ fn file(p: &Paths) -> std::path::PathBuf {
 }
 
 pub fn load(p: &Paths) -> Config {
-    std::fs::read_to_string(file(p)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    std::fs::read_to_string(file(p))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 pub fn save(p: &Paths, c: &Config) -> Result<()> {
@@ -56,7 +65,9 @@ pub fn set(c: &mut Config, key: &str, val: &str) -> Result<()> {
         "extract_installers" => c.extract_installers = b(val)?,
         "index_delay_ms" => c.index_delay_ms = val.parse::<u64>()?.max(500),
         "auto_update_hours" => c.auto_update_hours = val.parse::<u64>()?.min(24 * 30),
-        _ => bail!("cheie necunoscută: {key} (jobs, require_signed, extract_installers, index_delay_ms, auto_update_hours)"),
+        _ => bail!(
+            "cheie necunoscută: {key} (jobs, require_signed, extract_installers, index_delay_ms, auto_update_hours)"
+        ),
     }
     Ok(())
 }

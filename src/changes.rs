@@ -40,18 +40,33 @@ impl Changes {
 pub fn diff(old: &Catalog, new: &Catalog) -> Changes {
     let o: HashMap<u32, _> = old.apps.iter().map(|a| (a.id, a)).collect();
     let n: HashMap<u32, _> = new.apps.iter().map(|a| (a.id, a)).collect();
-    let item = |a: &crate::model::App| Item { id: a.id, name: a.name.clone(), version: a.version.clone() };
-    let mut c = Changes { generated_unix: now_unix(), ..Default::default() };
+    let item = |a: &crate::model::App| Item {
+        id: a.id,
+        name: a.name.clone(),
+        version: a.version.clone(),
+    };
+    let mut c = Changes {
+        generated_unix: now_unix(),
+        ..Default::default()
+    };
     for a in &new.apps {
         match o.get(&a.id) {
             None => c.added.push(item(a)),
-            Some(b) if b.version != a.version => {
-                c.updated.push(Upd { id: a.id, name: a.name.clone(), from: b.version.clone(), to: a.version.clone() })
-            }
+            Some(b) if b.version != a.version => c.updated.push(Upd {
+                id: a.id,
+                name: a.name.clone(),
+                from: b.version.clone(),
+                to: a.version.clone(),
+            }),
             _ => {}
         }
     }
-    c.removed = old.apps.iter().filter(|a| !n.contains_key(&a.id)).map(item).collect();
+    c.removed = old
+        .apps
+        .iter()
+        .filter(|a| !n.contains_key(&a.id))
+        .map(item)
+        .collect();
     c
 }
 
@@ -77,7 +92,21 @@ pub struct Report {
 
 fn is_program_file(rel: &str) -> bool {
     let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    matches!(ext.as_str(), "exe" | "dll" | "sys" | "ocx" | "com" | "scr" | "bat" | "cmd" | "ps1" | "jar" | "so" | "msi")
+    matches!(
+        ext.as_str(),
+        "exe"
+            | "dll"
+            | "sys"
+            | "ocx"
+            | "com"
+            | "scr"
+            | "bat"
+            | "cmd"
+            | "ps1"
+            | "jar"
+            | "so"
+            | "msi"
+    )
 }
 
 /// Compare program files (exe, dll, scripts…) with the hashes taken right after install.
@@ -85,11 +114,16 @@ fn is_program_file(rel: &str) -> bool {
 pub fn check(p: &Paths, inst: &Installed) -> Report {
     let dir = p.apps().join(&inst.slug);
     let Some(m): Option<BTreeMap<String, String>> =
-        std::fs::read_to_string(backup::manifest_path(p, &inst.slug)).ok().and_then(|s| serde_json::from_str(&s).ok())
+        std::fs::read_to_string(backup::manifest_path(p, &inst.slug))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
     else {
         return Report::default();
     };
-    let mut r = Report { checked: true, ..Default::default() };
+    let mut r = Report {
+        checked: true,
+        ..Default::default()
+    };
     for (rel, h) in m.iter().filter(|(rel, _)| is_program_file(rel)) {
         let f = dir.join(rel);
         if !f.exists() {
@@ -108,17 +142,36 @@ mod tests {
 
     fn cat(v: &[(u32, &str, &str)]) -> Catalog {
         Catalog {
-            apps: v.iter().map(|(id, n, ver)| App { id: *id, name: n.to_string(), version: ver.to_string(), ..Default::default() }).collect(),
+            apps: v
+                .iter()
+                .map(|(id, n, ver)| App {
+                    id: *id,
+                    name: n.to_string(),
+                    version: ver.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
             ..Default::default()
         }
     }
 
     #[test]
     fn diff_finds_added_updated_removed() {
-        let c = diff(&cat(&[(1, "A", "1"), (2, "B", "1"), (3, "C", "1")]), &cat(&[(1, "A", "2"), (2, "B", "1"), (4, "D", "1")]));
+        let c = diff(
+            &cat(&[(1, "A", "1"), (2, "B", "1"), (3, "C", "1")]),
+            &cat(&[(1, "A", "2"), (2, "B", "1"), (4, "D", "1")]),
+        );
         assert_eq!(c.added.len(), 1);
         assert_eq!(c.added[0].name, "D");
-        assert_eq!(c.updated, vec![Upd { id: 1, name: "A".into(), from: "1".into(), to: "2".into() }]);
+        assert_eq!(
+            c.updated,
+            vec![Upd {
+                id: 1,
+                name: "A".into(),
+                from: "1".into(),
+                to: "2".into()
+            }]
+        );
         assert_eq!(c.removed[0].name, "C");
     }
 
@@ -135,15 +188,33 @@ mod tests {
         std::fs::write(dir.join("c.ini"), b"1").unwrap();
         backup::write_manifest(&p, "x-1", &dir).unwrap();
         let inst = Installed {
-            id: 1, slug: "x-1".into(), name: "X".into(), version: "1".into(), exe: None, sha256: String::new(),
-            source_url: String::new(), installed_unix: 0, cats: vec![], signature: None, pinned: false,
+            id: 1,
+            slug: "x-1".into(),
+            name: "X".into(),
+            version: "1".into(),
+            exe: None,
+            sha256: String::new(),
+            source_url: String::new(),
+            installed_unix: 0,
+            cats: vec![],
+            signature: None,
+            pinned: false,
         };
-        assert_eq!(check(&p, &inst), Report { checked: true, ..Default::default() });
+        assert_eq!(
+            check(&p, &inst),
+            Report {
+                checked: true,
+                ..Default::default()
+            }
+        );
         std::fs::write(dir.join("a.exe"), b"tampered").unwrap();
         std::fs::remove_file(dir.join("b.dll")).unwrap();
         std::fs::write(dir.join("c.ini"), b"changed").unwrap();
         let r = check(&p, &inst);
-        assert_eq!((r.modified, r.missing), (vec!["a.exe".to_string()], vec!["b.dll".to_string()]));
+        assert_eq!(
+            (r.modified, r.missing),
+            (vec!["a.exe".to_string()], vec!["b.dll".to_string()])
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -9,15 +9,14 @@ use crate::model::App;
 use crate::parse;
 use anyhow::{Context, Result};
 use regex::Regex;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use serde::Serialize;
 use url::Url;
 
 pub const BASE: &str = "https://www.portablefreeware.com/";
-pub const USER_AGENT: &str =
-    "Valiza/0.1 (personal portable-app index; +https://github.com/chiuta/valiza; contact alexio@trom.tf)";
+pub const USER_AGENT: &str = "Valiza/0.1 (personal portable-app index; +https://github.com/chiuta/valiza; contact alexio@trom.tf)";
 
 #[derive(Serialize, Clone, Debug)]
 pub struct IndexProgress {
@@ -83,7 +82,9 @@ impl Crawler {
             last: None,
             robots: vec![],
         };
-        let robots = c.get_fresh(&format!("{BASE}robots.txt"), false).unwrap_or_default();
+        let robots = c
+            .get_fresh(&format!("{BASE}robots.txt"), false)
+            .unwrap_or_default();
         c.robots = parse_robots(&robots, "valiza");
         Ok(c)
     }
@@ -119,19 +120,31 @@ impl Crawler {
     }
 
     fn get_fresh(&mut self, url: &str, use_cache: bool) -> Result<String> {
-        let name = format!("{}.html", &hex::encode(Sha256::digest(url.as_bytes()))[..20]);
+        let name = format!(
+            "{}.html",
+            &hex::encode(Sha256::digest(url.as_bytes()))[..20]
+        );
         let file = self.cache.join(name);
-        if use_cache
-            && let Ok(meta) = std::fs::metadata(&file) {
-                let fresh = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|e| e < self.max_age);
-                if fresh {
-                    return Ok(std::fs::read_to_string(&file)?);
-                }
+        if use_cache && let Ok(meta) = std::fs::metadata(&file) {
+            let fresh = meta
+                .modified()
+                .ok()
+                .and_then(|m| m.elapsed().ok())
+                .is_some_and(|e| e < self.max_age);
+            if fresh {
+                return Ok(std::fs::read_to_string(&file)?);
             }
+        }
         self.throttle();
         let mut last_err = None;
         for attempt in 0..3 {
-            match self.client.get(url).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()) {
+            match self
+                .client
+                .get(url)
+                .send()
+                .and_then(|r| r.error_for_status())
+                .and_then(|r| r.text())
+            {
                 Ok(body) => {
                     if use_cache {
                         let _ = std::fs::write(&file, &body);
@@ -162,7 +175,9 @@ pub fn parse_robots(txt: &str, ua: &str) -> Vec<(bool, Regex)> {
     let mut in_agents = false;
     for line in txt.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
-        let Some((k, v)) = line.split_once(':') else { continue };
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
         let (k, v) = (k.trim().to_lowercase(), v.trim());
         match k.as_str() {
             "user-agent" => {
@@ -175,9 +190,10 @@ pub fn parse_robots(txt: &str, ua: &str) -> Vec<(bool, Regex)> {
             "allow" | "disallow" => {
                 in_agents = false;
                 if let Some(g) = groups.last_mut()
-                    && !v.is_empty() {
-                        g.1.push((k == "allow", v.to_string()));
-                    }
+                    && !v.is_empty()
+                {
+                    g.1.push((k == "allow", v.to_string()));
+                }
             }
             _ => {}
         }
@@ -212,20 +228,33 @@ pub fn build_index(paths: &Paths, o: &Options, log: &mut dyn FnMut(String)) -> R
     log(NOTICE.to_string());
     let mut cr = Crawler::new(paths, o)?;
     let base = Url::parse(BASE)?;
-    let all = cr.get(&format!("{BASE}all.php")).context("fetching category list (all.php)")?;
+    let all = cr
+        .get(&format!("{BASE}all.php"))
+        .context("fetching category list (all.php)")?;
     let mut cats = parse::parse_all_categories(&all);
-    anyhow::ensure!(!cats.is_empty(), "all.php contained no categories — has the site layout changed?");
+    anyhow::ensure!(
+        !cats.is_empty(),
+        "all.php contained no categories — has the site layout changed?"
+    );
     if let Some(sc) = o.only_sc {
         cats.retain(|c| c.sc == sc);
     }
-    let old = if o.changed_only { Catalog::load(paths).ok() } else { None };
+    let old = if o.changed_only {
+        Catalog::load(paths).ok()
+    } else {
+        None
+    };
     let mut apps: Vec<App> = old.as_ref().map(|c| c.apps.clone()).unwrap_or_default();
     let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let total = cats.len();
     let _ig = IdxGuard;
     for (i, c) in cats.iter().enumerate() {
         idx_set(i, total, format!("{} › {}", c.top, c.sub));
-        if old.as_ref().is_some_and(|oc| oc.categories.iter().any(|x| x.sc == c.sc && x.count == c.count)) {
+        if old.as_ref().is_some_and(|oc| {
+            oc.categories
+                .iter()
+                .any(|x| x.sc == c.sc && x.count == c.count)
+        }) {
             continue;
         }
         let url1 = format!("{BASE}index.php?sc={}", c.sc);
@@ -260,18 +289,36 @@ pub fn build_index(paths: &Paths, o: &Options, log: &mut dyn FnMut(String)) -> R
                 None => apps.push(a),
             }
         }
-        log(format!("[{}/{}] {} › {} — {} aplicații în total", i + 1, total, c.top, c.sub, apps.len()));
+        log(format!(
+            "[{}/{}] {} › {} — {} aplicații în total",
+            i + 1,
+            total,
+            c.top,
+            c.sub,
+            apps.len()
+        ));
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
-    Ok(Catalog { generated_unix: now_unix(), source: BASE.to_string(), categories: cats, apps })
+    Ok(Catalog {
+        generated_unix: now_unix(),
+        source: BASE.to_string(),
+        categories: cats,
+        apps,
+    })
 }
 
 /// Offline mode: parse saved .html listing pages from a directory (debugging / air-gapped use).
 pub fn index_from_dir(dir: &std::path::Path) -> Result<Catalog> {
     let base = Url::parse(BASE)?;
     let mut apps: Vec<App> = Vec::new();
-    for e in walkdir::WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
-        if e.path().extension().is_some_and(|x| x == "html" || x == "htm") {
+    for e in walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if e.path()
+            .extension()
+            .is_some_and(|x| x == "html" || x == "htm")
+        {
             let html = std::fs::read_to_string(e.path())?;
             for a in parse::parse_listing(&html, &base) {
                 if !apps.iter().any(|x| x.id == a.id) {
@@ -285,15 +332,29 @@ pub fn index_from_dir(dir: &std::path::Path) -> Result<Catalog> {
     for a in &apps {
         for c in &a.categories {
             if let Some(sc) = c.sc
-                && !cats.iter().any(|x| x.sc == sc) {
-                    cats.push(crate::model::CatInfo { sc, top: c.top.clone(), sub: c.sub.clone(), count: 0 });
-                }
+                && !cats.iter().any(|x| x.sc == sc)
+            {
+                cats.push(crate::model::CatInfo {
+                    sc,
+                    top: c.top.clone(),
+                    sub: c.sub.clone(),
+                    count: 0,
+                });
+            }
         }
     }
     for c in &mut cats {
-        c.count = apps.iter().filter(|a| a.categories.iter().any(|x| x.sc == Some(c.sc))).count() as u32;
+        c.count = apps
+            .iter()
+            .filter(|a| a.categories.iter().any(|x| x.sc == Some(c.sc)))
+            .count() as u32;
     }
-    Ok(Catalog { generated_unix: now_unix(), source: format!("dir:{}", dir.display()), categories: cats, apps })
+    Ok(Catalog {
+        generated_unix: now_unix(),
+        source: format!("dir:{}", dir.display()),
+        categories: cats,
+        apps,
+    })
 }
 
 #[cfg(test)]

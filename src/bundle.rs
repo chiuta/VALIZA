@@ -39,7 +39,12 @@ pub struct Bundle {
 pub fn auto_bundles(cat: &Catalog) -> Vec<Bundle> {
     cat.top_categories()
         .into_iter()
-        .map(|t| Bundle { id: slugify(&t), name: ro_name(&t), top: vec![t], ..Default::default() })
+        .map(|t| Bundle {
+            id: slugify(&t),
+            name: ro_name(&t),
+            top: vec![t],
+            ..Default::default()
+        })
         .collect()
 }
 
@@ -53,7 +58,11 @@ pub fn curated_bundles() -> Vec<Bundle> {
 
 /// Names of a bundle that match no app in the catalog.
 pub fn unmatched(cat: &Catalog, b: &Bundle) -> Vec<String> {
-    b.names.iter().filter(|n| !cat.apps.iter().any(|a| name_matches(n, a))).cloned().collect()
+    b.names
+        .iter()
+        .filter(|n| !cat.apps.iter().any(|a| name_matches(n, a)))
+        .cloned()
+        .collect()
 }
 
 fn name_matches(n: &str, a: &App) -> bool {
@@ -75,7 +84,11 @@ pub fn save_custom(p: &Paths, v: &[Bundle]) -> Result<()> {
 
 pub fn all_bundles(cat: &Catalog, p: &Paths) -> Vec<Bundle> {
     let mut v = auto_bundles(cat);
-    v.extend(curated_bundles().into_iter().filter(|b| !unmatched(cat, b).len().eq(&b.names.len())));
+    v.extend(
+        curated_bundles()
+            .into_iter()
+            .filter(|b| !unmatched(cat, b).len().eq(&b.names.len())),
+    );
     for c in custom_bundles(p) {
         v.retain(|b| b.id != c.id); // a custom bundle overrides the automatic one with the same id
         v.push(c);
@@ -97,7 +110,9 @@ fn passes(a: &App, f: &Filter) -> bool {
         && (!f.stealth || a.stealth == Some(true))
         && f.max_mb.is_none_or(|m| a.size_mb().is_none_or(|s| s <= m))
         && (f.subs.is_empty()
-            || a.categories.iter().any(|c| f.subs.iter().any(|s| s.eq_ignore_ascii_case(&c.sub))))
+            || a.categories
+                .iter()
+                .any(|c| f.subs.iter().any(|s| s.eq_ignore_ascii_case(&c.sub))))
         && !f.exclude.iter().any(|e| e.eq_ignore_ascii_case(&a.name))
 }
 
@@ -107,7 +122,10 @@ pub fn resolve<'a>(cat: &'a Catalog, b: &Bundle, extra: &Filter) -> Vec<&'a App>
         .apps
         .iter()
         .filter(|a| {
-            let in_cat = a.categories.iter().any(|c| b.top.iter().any(|t| t.eq_ignore_ascii_case(&c.top)));
+            let in_cat = a
+                .categories
+                .iter()
+                .any(|c| b.top.iter().any(|t| t.eq_ignore_ascii_case(&c.top)));
             let named = b.names.iter().any(|n| name_matches(n, a));
             (in_cat || named) && passes(a, &b.filter) && passes(a, extra)
         })
@@ -130,8 +148,16 @@ mod tests {
             name: name.into(),
             license: lic.into(),
             size: mb.into(),
-            categories: vec![Category { sc: Some(1), top: top.into(), sub: "X".into() }],
-            downloads: vec![Download { label: "Download".into(), url: "https://x/".into(), arch: Arch::Any }],
+            categories: vec![Category {
+                sc: Some(1),
+                top: top.into(),
+                sub: "X".into(),
+            }],
+            downloads: vec![Download {
+                label: "Download".into(),
+                url: "https://x/".into(),
+                arch: Arch::Any,
+            }],
             ..Default::default()
         }
     }
@@ -140,8 +166,18 @@ mod tests {
     fn bundles_and_filters() {
         let cat = Catalog {
             categories: vec![
-                CatInfo { sc: 1, top: "Internet".into(), sub: "X".into(), count: 2 },
-                CatInfo { sc: 2, top: "Games".into(), sub: "X".into(), count: 1 },
+                CatInfo {
+                    sc: 1,
+                    top: "Internet".into(),
+                    sub: "X".into(),
+                    count: 2,
+                },
+                CatInfo {
+                    sc: 2,
+                    top: "Games".into(),
+                    sub: "X".into(),
+                    count: 1,
+                },
             ],
             apps: vec![
                 app(1, "Alpha", "Internet", "GPL", "10MB"),
@@ -155,9 +191,15 @@ mod tests {
         assert_eq!(bs[1].name, "Jocuri");
         let none = Filter::default();
         assert_eq!(resolve(&cat, &bs[0], &none).len(), 2);
-        let f = Filter { open_source: true, ..Default::default() };
+        let f = Filter {
+            open_source: true,
+            ..Default::default()
+        };
         assert_eq!(resolve(&cat, &bs[0], &f)[0].name, "Alpha");
-        let f = Filter { max_mb: Some(100.0), ..Default::default() };
+        let f = Filter {
+            max_mb: Some(100.0),
+            ..Default::default()
+        };
         assert_eq!(resolve(&cat, &bs[0], &f).len(), 1);
     }
 }

@@ -4,9 +4,9 @@
 //! (so other websites cannot drive it through the browser) and the Host header must be loopback
 //! (DNS-rebinding protection). All data coming from the web is rendered with textContent only.
 
-use crate::changes;
 use crate::bundle::{self, Filter};
 use crate::catalog::{Catalog, Paths};
+use crate::changes;
 use crate::crawl;
 use crate::install;
 use anyhow::Result;
@@ -46,7 +46,12 @@ impl State {
 fn make_token() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     h.write_u32(std::process::id());
     let r = h.finish();
     let mut s = Sha256::new();
@@ -79,7 +84,9 @@ struct IdReq {
 
 fn query_param(url: &str, key: &str) -> Option<String> {
     let q = url.split_once('?')?.1;
-    url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == key).map(|(_, v)| v.into_owned())
+    url::form_urlencoded::parse(q.as_bytes())
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
 }
 
 fn resolve_apps(st: &State, req: &InstallReq) -> Result<Vec<u32>> {
@@ -103,7 +110,10 @@ fn spawn_install(st: &Arc<State>, ids: Vec<u32>) -> bool {
         let cat = st.cat();
         let apps: Vec<&crate::model::App> = ids.iter().filter_map(|i| cat.by_id(*i)).collect();
         let s = crate::install_many(&st.paths, &apps, 3, &|l| st.say(l));
-        st.say(format!("— gata: {} instalate, {} manuale, {} eșuate", s.ok, s.manual, s.failed));
+        st.say(format!(
+            "— gata: {} instalate, {} manuale, {} eșuate",
+            s.ok, s.manual, s.failed
+        ));
         st.busy.store(false, Ordering::SeqCst);
     });
     true
@@ -149,7 +159,10 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
         return;
     }
 
-    let tok_ok = rq.headers().iter().any(|h| h.field.equiv("X-Valiza-Token") && h.value.as_str() == st.token);
+    let tok_ok = rq
+        .headers()
+        .iter()
+        .any(|h| h.field.equiv("X-Valiza-Token") && h.value.as_str() == st.token);
     if !tok_ok || !path.starts_with("/api/") {
         let _ = rq.respond(json_resp(json!({"error":"unauthorized"}), 401));
         return;
@@ -170,8 +183,11 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
                     json!({"id": b.id, "name": b.name, "count": n})
                 })
                 .collect();
-            let outdated: Vec<u32> =
-                inst.iter().filter(|i| !i.pinned && cat.by_id(i.id).is_some_and(|a| a.version != i.version)).map(|i| i.id).collect();
+            let outdated: Vec<u32> = inst
+                .iter()
+                .filter(|i| !i.pinned && cat.by_id(i.id).is_some_and(|a| a.version != i.version))
+                .map(|i| i.id)
+                .collect();
             json_resp(
                 json!({
                     "outdated": outdated, "generated": cat.generated_unix, "apps": cat.apps.len(), "categories": cat.categories,
@@ -185,13 +201,17 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
             let q = query_param(&url, "q").unwrap_or_default();
             let top = query_param(&url, "top").filter(|s| !s.is_empty());
             let sub = query_param(&url, "sub").filter(|s| !s.is_empty());
-            let off: usize = query_param(&url, "off").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let off: usize = query_param(&url, "off")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
             let only_os = query_param(&url, "os").as_deref() == Some("1");
             let only_stealth = query_param(&url, "stealth").as_deref() == Some("1");
             let hits: Vec<&crate::model::App> = cat
                 .search(&q, top.as_deref(), sub.as_deref())
                 .into_iter()
-                .filter(|a| (!only_os || a.is_open_source()) && (!only_stealth || a.stealth == Some(true)))
+                .filter(|a| {
+                    (!only_os || a.is_open_source()) && (!only_stealth || a.stealth == Some(true))
+                })
                 .collect();
             let inst = install::load_installed(&st.paths);
             let list: Vec<_> = hits
@@ -211,16 +231,35 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
                 .collect();
             json_resp(json!({"total": hits.len(), "apps": list}), 200)
         }
-        (Method::Post, "/api/preview") => match serde_json::from_str::<InstallReq>(&body).map_err(Into::into).and_then(|r| resolve_apps(st, &r)) {
+        (Method::Post, "/api/preview") => match serde_json::from_str::<InstallReq>(&body)
+            .map_err(Into::into)
+            .and_then(|r| resolve_apps(st, &r))
+        {
             Ok(ids) => {
                 let cat = st.cat();
-                let mb: f64 = ids.iter().filter_map(|i| cat.by_id(*i)).filter_map(|a| a.size_mb()).sum::<f64>() + 0.0;
-                let names: Vec<_> = ids.iter().filter_map(|i| cat.by_id(*i)).take(40).map(|a| a.name.clone()).collect();
-                json_resp(json!({"count": ids.len(), "mb": mb.round(), "names": names}), 200)
+                let mb: f64 = ids
+                    .iter()
+                    .filter_map(|i| cat.by_id(*i))
+                    .filter_map(|a| a.size_mb())
+                    .sum::<f64>()
+                    + 0.0;
+                let names: Vec<_> = ids
+                    .iter()
+                    .filter_map(|i| cat.by_id(*i))
+                    .take(40)
+                    .map(|a| a.name.clone())
+                    .collect();
+                json_resp(
+                    json!({"count": ids.len(), "mb": mb.round(), "names": names}),
+                    200,
+                )
             }
             Err(e) => json_resp(json!({"error": e.to_string()}), 400),
         },
-        (Method::Post, "/api/install") => match serde_json::from_str::<InstallReq>(&body).map_err(Into::into).and_then(|r| resolve_apps(st, &r)) {
+        (Method::Post, "/api/install") => match serde_json::from_str::<InstallReq>(&body)
+            .map_err(Into::into)
+            .and_then(|r| resolve_apps(st, &r))
+        {
             Ok(ids) if ids.is_empty() => json_resp(json!({"error": "nimic de instalat"}), 400),
             Ok(ids) => {
                 let n = ids.len();
@@ -239,12 +278,18 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
                 Err(e) => json_resp(json!({"error": e.to_string()}), 400),
             }
         }
-        (Method::Get, "/api/news") => json_resp(json!(changes::load(&st.paths).unwrap_or_default()), 200),
+        (Method::Get, "/api/news") => {
+            json_resp(json!(changes::load(&st.paths).unwrap_or_default()), 200)
+        }
         (Method::Get, "/api/app") => {
-            let id: u32 = query_param(&url, "id").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let id: u32 = query_param(&url, "id")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
             match st.cat().by_id(id) {
                 Some(a) => {
-                    let inst = install::load_installed(&st.paths).into_iter().find(|i| i.id == id);
+                    let inst = install::load_installed(&st.paths)
+                        .into_iter()
+                        .find(|i| i.id == id);
                     json_resp(json!({"app": a, "installed": inst}), 200)
                 }
                 None => json_resp(json!({"error": "necunoscut"}), 404),
@@ -259,20 +304,28 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
         }
         (Method::Post, "/api/check") => {
             let r: IdReq = serde_json::from_str(&body).unwrap_or_default();
-            match install::load_installed(&st.paths).into_iter().find(|i| i.id == r.id) {
+            match install::load_installed(&st.paths)
+                .into_iter()
+                .find(|i| i.id == r.id)
+            {
                 Some(i) => {
                     let c = changes::check(&st.paths, &i);
-                    json_resp(json!({"checked": c.checked, "modified": c.modified, "missing": c.missing}), 200)
+                    json_resp(
+                        json!({"checked": c.checked, "modified": c.modified, "missing": c.missing}),
+                        200,
+                    )
                 }
                 None => json_resp(json!({"error": "aplicația nu este instalată"}), 400),
             }
         }
         (Method::Post, "/api/pin") => {
             let r: IdReq = serde_json::from_str(&body).unwrap_or_default();
-            let res = install::with_installed(&st.paths, |v| v.iter_mut().find(|i| i.id == r.id).map(|i| {
-                i.pinned = !i.pinned;
-                i.pinned
-            }));
+            let res = install::with_installed(&st.paths, |v| {
+                v.iter_mut().find(|i| i.id == r.id).map(|i| {
+                    i.pinned = !i.pinned;
+                    i.pinned
+                })
+            });
             match res {
                 Ok(Some(p)) => json_resp(json!({"pinned": p}), 200),
                 _ => json_resp(json!({"error": "aplicația nu este instalată"}), 400),
@@ -282,7 +335,10 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
             let r: IdReq = serde_json::from_str(&body).unwrap_or_default();
             match crate::backup::backup(&st.paths, r.id) {
                 Ok(Some(z)) => json_resp(json!({"msg": format!("Salvat: {}", z.display())}), 200),
-                Ok(None) => json_resp(json!({"msg": "Nimic de salvat (nicio setare modificată)."}), 200),
+                Ok(None) => json_resp(
+                    json!({"msg": "Nimic de salvat (nicio setare modificată)."}),
+                    200,
+                ),
                 Err(e) => json_resp(json!({"error": e.to_string()}), 400),
             }
         }
@@ -306,7 +362,9 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
                         changed_only: false,
                     };
                     let st3 = st2.clone();
-                    match crawl::build_index(&st2.paths, &o, &mut |l| st3.say(l)).and_then(|c| c.save(&st2.paths).map(|_| c)) {
+                    match crawl::build_index(&st2.paths, &o, &mut |l| st3.say(l))
+                        .and_then(|c| c.save(&st2.paths).map(|_| c))
+                    {
                         Ok(c) => {
                             st2.say(format!("— catalog actualizat: {} aplicații", c.apps.len()));
                             *st2.catalog.write().unwrap() = Arc::new(c);
@@ -318,12 +376,20 @@ fn handle(st: &Arc<State>, mut rq: Request, port: u16) {
                 json_resp(json!({"started": true}), 200)
             }
         }
-        (Method::Get, "/api/progress") => json_resp(json!({"items": install::progress_snapshot(), "index": crawl::index_progress()}), 200),
+        (Method::Get, "/api/progress") => json_resp(
+            json!({"items": install::progress_snapshot(), "index": crawl::index_progress()}),
+            200,
+        ),
         (Method::Get, "/api/log") => {
-            let since: usize = query_param(&url, "since").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let since: usize = query_param(&url, "since")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
             let l = st.log.lock().unwrap();
             let since = since.min(l.len());
-            json_resp(json!({"lines": &l[since..], "next": l.len(), "busy": st.busy.load(Ordering::SeqCst)}), 200)
+            json_resp(
+                json!({"lines": &l[since..], "next": l.len(), "busy": st.busy.load(Ordering::SeqCst)}),
+                200,
+            )
         }
         _ => json_resp(json!({"error": "not found"}), 404),
     };
@@ -354,7 +420,9 @@ pub fn serve(paths: Paths, port: u16, open: bool) -> Result<()> {
 
 fn open_browser(url: &str) {
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

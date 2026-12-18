@@ -73,10 +73,11 @@ pub fn progress_snapshot() -> Vec<Progress> {
 
 fn prog_set(id: u32, done: u64, total: u64) {
     if let Ok(mut g) = PROG.lock()
-        && let Some(p) = g.iter_mut().find(|p| p.id == id) {
-            p.done = done;
-            p.total = total;
-        }
+        && let Some(p) = g.iter_mut().find(|p| p.id == id)
+    {
+        p.done = done;
+        p.total = total;
+    }
 }
 
 struct ProgGuard(u32);
@@ -91,7 +92,12 @@ impl Drop for ProgGuard {
 fn prog_begin(id: u32, name: &str) -> ProgGuard {
     if let Ok(mut g) = PROG.lock() {
         g.retain(|p| p.id != id);
-        g.push(Progress { id, name: name.into(), done: 0, total: 0 });
+        g.push(Progress {
+            id,
+            name: name.into(),
+            done: 0,
+            total: 0,
+        });
     }
     ProgGuard(id)
 }
@@ -139,21 +145,26 @@ pub fn sniff(path: &Path) -> Result<Kind> {
     let mut b = [0u8; 512];
     let n = f.read(&mut b)?;
     let b = &b[..n];
-    Ok(if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
-        Kind::Zip
-    } else if b.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) {
-        Kind::SevenZ
-    } else if b.starts_with(b"MZ") {
-        Kind::Exe
-    } else if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-        Kind::Msi
-    } else if String::from_utf8_lossy(b).trim_start().to_lowercase().starts_with("<!doctype html")
-        || String::from_utf8_lossy(b).to_lowercase().contains("<html")
-    {
-        Kind::Html
-    } else {
-        Kind::Other
-    })
+    Ok(
+        if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
+            Kind::Zip
+        } else if b.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) {
+            Kind::SevenZ
+        } else if b.starts_with(b"MZ") {
+            Kind::Exe
+        } else if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
+            Kind::Msi
+        } else if String::from_utf8_lossy(b)
+            .trim_start()
+            .to_lowercase()
+            .starts_with("<!doctype html")
+            || String::from_utf8_lossy(b).to_lowercase().contains("<html")
+        {
+            Kind::Html
+        } else {
+            Kind::Other
+        },
+    )
 }
 
 struct Fetched {
@@ -163,9 +174,22 @@ struct Fetched {
 }
 
 fn sanitize_name(s: &str) -> String {
-    let n: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let n: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let n = n.trim_matches('.').to_string();
-    if n.is_empty() { "download.bin".into() } else { n }
+    if n.is_empty() {
+        "download.bin".into()
+    } else {
+        n
+    }
 }
 
 static CD_RE: LazyLock<Regex> =
@@ -174,8 +198,16 @@ static CD_RE: LazyLock<Regex> =
 /// Download to `<dir>/<id>-<name>`. An interrupted transfer leaves a `.part` file and the next
 /// attempt resumes it with an HTTP Range request (falling back to a fresh download when the
 /// server ignores ranges).
-fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32) -> Result<Fetched> {
-    let part = dir.join(format!("{id}-{}.part", &hex::encode(Sha256::digest(url.as_bytes()))[..12]));
+fn fetch_file(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    dir: &Path,
+    id: u32,
+) -> Result<Fetched> {
+    let part = dir.join(format!(
+        "{id}-{}.part",
+        &hex::encode(Sha256::digest(url.as_bytes()))[..12]
+    ));
     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     let mut req = client.get(url);
     if have > 0 {
@@ -186,7 +218,9 @@ fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32
         let _ = std::fs::remove_file(&part);
         return fetch_file(client, url, dir, id);
     }
-    let mut resp = resp.error_for_status().with_context(|| format!("GET {url}"))?;
+    let mut resp = resp
+        .error_for_status()
+        .with_context(|| format!("GET {url}"))?;
     let resumed = have > 0 && resp.status().as_u16() == 206;
     let final_url = resp.url().to_string();
     let from_cd = resp
@@ -196,7 +230,12 @@ fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32
         .and_then(|v| CD_RE.captures(v))
         .map(|c| c[1].to_string());
     let name = from_cd
-        .or_else(|| resp.url().path_segments().and_then(|mut s| s.next_back()).map(String::from))
+        .or_else(|| {
+            resp.url()
+                .path_segments()
+                .and_then(|mut s| s.next_back())
+                .map(String::from)
+        })
         .unwrap_or_default();
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
@@ -216,7 +255,10 @@ fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32
         File::create(&part)?
     };
     let expected = resp.content_length().map(|l| total + l).unwrap_or(0);
-    anyhow::ensure!(expected <= MAX_DOWNLOAD, "file too large ({expected} bytes)");
+    anyhow::ensure!(
+        expected <= MAX_DOWNLOAD,
+        "file too large ({expected} bytes)"
+    );
     prog_set(id, total, expected);
     loop {
         let n = resp.read(&mut buf)?;
@@ -225,7 +267,10 @@ fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32
         }
         total += n as u64;
         prog_set(id, total, expected);
-        anyhow::ensure!(total <= MAX_DOWNLOAD, "download exceeded {MAX_DOWNLOAD} bytes");
+        anyhow::ensure!(
+            total <= MAX_DOWNLOAD,
+            "download exceeded {MAX_DOWNLOAD} bytes"
+        );
         hasher.update(&buf[..n]);
         out.write_all(&buf[..n])?;
     }
@@ -233,7 +278,11 @@ fn fetch_file(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32
     let path = dir.join(format!("{id}-{}", sanitize_name(&name)));
     let _ = std::fs::remove_file(&path);
     std::fs::rename(&part, &path)?;
-    Ok(Fetched { path, final_url, sha256: hex::encode(hasher.finalize()) })
+    Ok(Fetched {
+        path,
+        final_url,
+        sha256: hex::encode(hasher.finalize()),
+    })
 }
 
 pub struct GhAsset {
@@ -248,25 +297,44 @@ pub fn hash_from_sums(text: &str, filename: &str) -> Option<String> {
         let mut it = l.split_whitespace();
         let h = it.next()?;
         let f = it.next()?.trim_start_matches('*');
-        (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) && f.eq_ignore_ascii_case(filename))
-            .then(|| h.to_lowercase())
+        (h.len() == 64
+            && h.chars().all(|c| c.is_ascii_hexdigit())
+            && f.eq_ignore_ascii_case(filename))
+        .then(|| h.to_lowercase())
     })
 }
 
 /// SHA-256 published for a release asset: GitHub's `digest` field, or a checksums file in the same release.
-pub fn asset_sha256(client: &reqwest::blocking::Client, assets: &[serde_json::Value], a: &serde_json::Value) -> Option<String> {
+pub fn asset_sha256(
+    client: &reqwest::blocking::Client,
+    assets: &[serde_json::Value],
+    a: &serde_json::Value,
+) -> Option<String> {
     let fname = a["name"].as_str()?.to_string();
-    if let Some(h) = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|h| h.to_lowercase()).filter(|h| h.len() == 64) {
+    if let Some(h) = a["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|h| h.to_lowercase())
+        .filter(|h| h.len() == 64)
+    {
         return Some(h);
     }
     for c in assets {
         let n = c["name"].as_str().unwrap_or("").to_lowercase();
         let small = c["size"].as_u64().is_some_and(|s| s < 1_000_000);
-        if !(small && (n.contains("sha256") || n.contains("checksum")) && !n.ends_with(".sig") && !n.ends_with(".asc")) {
+        if !(small
+            && (n.contains("sha256") || n.contains("checksum"))
+            && !n.ends_with(".sig")
+            && !n.ends_with(".asc"))
+        {
             continue;
         }
-        let Some(cu) = c["browser_download_url"].as_str() else { continue };
-        let Ok(txt) = client.get(cu).send().and_then(|r| r.text()) else { continue };
+        let Some(cu) = c["browser_download_url"].as_str() else {
+            continue;
+        };
+        let Ok(txt) = client.get(cu).send().and_then(|r| r.text()) else {
+            continue;
+        };
         let found = hash_from_sums(&txt, &fname).or_else(|| {
             // a single-file "<name>.sha256" holding just the hash
             let t = txt.split_whitespace().next()?;
@@ -280,7 +348,11 @@ pub fn asset_sha256(client: &reqwest::blocking::Client, assets: &[serde_json::Va
 }
 
 /// Ask the GitHub API for the latest release of github.com/<owner>/<repo>/… and pick a Windows archive.
-fn github_asset(client: &reqwest::blocking::Client, page_url: &str, arch: Arch) -> Result<Option<GhAsset>> {
+fn github_asset(
+    client: &reqwest::blocking::Client,
+    page_url: &str,
+    arch: Arch,
+) -> Result<Option<GhAsset>> {
     let u = url::Url::parse(page_url)?;
     if u.host_str() != Some("github.com") {
         return Ok(None);
@@ -289,7 +361,10 @@ fn github_asset(client: &reqwest::blocking::Client, page_url: &str, arch: Arch) 
     if seg.len() < 2 {
         return Ok(None);
     }
-    let api = format!("https://api.github.com/repos/{}/{}/releases/latest", seg[0], seg[1]);
+    let api = format!(
+        "https://api.github.com/repos/{}/{}/releases/latest",
+        seg[0], seg[1]
+    );
     let rel: serde_json::Value = client
         .get(api)
         .header("Accept", "application/vnd.github+json")
@@ -300,7 +375,9 @@ fn github_asset(client: &reqwest::blocking::Client, page_url: &str, arch: Arch) 
     let mut best: Option<(i32, serde_json::Value)> = None;
     for a in &assets {
         let name = a["name"].as_str().unwrap_or("").to_lowercase();
-        if a["browser_download_url"].as_str().is_none() || !(name.ends_with(".zip") || name.ends_with(".7z")) {
+        if a["browser_download_url"].as_str().is_none()
+            || !(name.ends_with(".zip") || name.ends_with(".7z"))
+        {
             continue;
         }
         let mut score = 0;
@@ -326,11 +403,16 @@ fn github_asset(client: &reqwest::blocking::Client, page_url: &str, arch: Arch) 
             best = Some((score, a.clone()));
         }
     }
-    let Some((score, a)) = best else { return Ok(None) };
+    let Some((score, a)) = best else {
+        return Ok(None);
+    };
     if score <= -10 {
         return Ok(None);
     }
-    let url = a["browser_download_url"].as_str().unwrap_or_default().to_string();
+    let url = a["browser_download_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     let sha256 = asset_sha256(client, &assets, &a);
     Ok(Some(GhAsset { url, sha256 }))
 }
@@ -345,14 +427,20 @@ pub(crate) fn safe_rel(name: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    if out.as_os_str().is_empty() { None } else { Some(out) }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 fn extract_7z(archive: &Path, dest: &Path) -> Result<()> {
     let mut r = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty())
         .map_err(|e| anyhow::anyhow!("7z: {e}"))?;
     r.for_each_entries(|entry, rd| {
-        let Some(rel) = safe_rel(entry.name()) else { return Ok(true) };
+        let Some(rel) = safe_rel(entry.name()) else {
+            return Ok(true);
+        };
         let target = dest.join(rel);
         if entry.is_directory() {
             std::fs::create_dir_all(&target)?;
@@ -373,7 +461,12 @@ pub(crate) fn extract_zip(archive: &Path, dest: &Path) -> Result<()> {
     let mut z = zip::ZipArchive::new(File::open(archive)?)?;
     for i in 0..z.len() {
         let mut e = z.by_index(i)?;
-        let Some(rel) = e.enclosed_name().and_then(|n| safe_rel(&n.to_string_lossy())) else { continue };
+        let Some(rel) = e
+            .enclosed_name()
+            .and_then(|n| safe_rel(&n.to_string_lossy()))
+        else {
+            continue;
+        };
         if e.is_symlink() {
             continue;
         }
@@ -395,7 +488,10 @@ pub(crate) fn extract_zip(archive: &Path, dest: &Path) -> Result<()> {
 /// a zip or 7z payload; any other .exe/.msi is left to the user.
 pub fn extract(archive: &Path, dest: &Path, source_url: &str) -> Result<()> {
     std::fs::create_dir_all(dest)?;
-    let manual = |reason: &str| Manual { reason: reason.into(), url: source_url.into() };
+    let manual = |reason: &str| Manual {
+        reason: reason.into(),
+        url: source_url.into(),
+    };
     match sniff(archive)? {
         Kind::Zip => extract_zip(archive, dest),
         Kind::SevenZ => extract_7z(archive, dest),
@@ -438,7 +534,10 @@ pub fn extract(archive: &Path, dest: &Path, source_url: &str) -> Result<()> {
 }
 
 pub(crate) fn dir_has_files(d: &Path) -> bool {
-    walkdir::WalkDir::new(d).into_iter().filter_map(|e| e.ok()).any(|e| e.file_type().is_file())
+    walkdir::WalkDir::new(d)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_type().is_file())
 }
 
 /// If the archive had a single top-level folder, move its contents up one level.
@@ -459,7 +558,11 @@ fn flatten(dir: &Path) -> Result<()> {
 
 /// Remove symlinks (a hostile archive could point outside the app folder).
 fn strip_symlinks(dir: &Path) {
-    for e in walkdir::WalkDir::new(dir).follow_links(false).into_iter().filter_map(|e| e.ok()) {
+    for e in walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         if e.path_is_symlink() {
             let _ = std::fs::remove_file(e.path());
         }
@@ -468,18 +571,39 @@ fn strip_symlinks(dir: &Path) {
 
 /// Pick the most likely main executable of an extracted app.
 pub fn find_main_exe(dir: &Path, app_name: &str) -> Option<String> {
-    let norm = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    let norm = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
     let want = norm(app_name);
     let mut best: Option<(i64, PathBuf)> = None;
-    for e in walkdir::WalkDir::new(dir).max_depth(3).follow_links(false).into_iter().filter_map(|e| e.ok()) {
+    for e in walkdir::WalkDir::new(dir)
+        .max_depth(3)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let p = e.path();
-        if !e.file_type().is_file() || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("exe")) {
+        if !e.file_type().is_file() || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("exe"))
+        {
             continue;
         }
         let stem = norm(&p.file_stem().unwrap_or_default().to_string_lossy());
-        if ["unins", "uninstall", "setup", "update", "crash", "redist", "helper", "vcredist", "7z"]
-            .iter()
-            .any(|b| stem.contains(b))
+        if [
+            "unins",
+            "uninstall",
+            "setup",
+            "update",
+            "crash",
+            "redist",
+            "helper",
+            "vcredist",
+            "7z",
+        ]
+        .iter()
+        .any(|b| stem.contains(b))
         {
             continue;
         }
@@ -499,7 +623,11 @@ pub fn find_main_exe(dir: &Path, app_name: &str) -> Option<String> {
             best = Some((score, p.to_path_buf()));
         }
     }
-    best.and_then(|(_, p)| p.strip_prefix(dir).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
+    best.and_then(|(_, p)| {
+        p.strip_prefix(dir)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+    })
 }
 
 /// Per-app manual fixes in Data/overrides.json: `{ "2639": { "url": "https://…/x.zip", "exe": "App/app.exe" } }`
@@ -513,8 +641,12 @@ pub struct Override {
 
 fn override_for(p: &Paths, app: &App) -> Option<Override> {
     let m: std::collections::HashMap<String, Override> =
-        std::fs::read_to_string(p.data().join("overrides.json")).ok().and_then(|s| serde_json::from_str(&s).ok())?;
-    m.get(&app.id.to_string()).or_else(|| m.get(&app.name.to_lowercase())).cloned()
+        std::fs::read_to_string(p.data().join("overrides.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())?;
+    m.get(&app.id.to_string())
+        .or_else(|| m.get(&app.name.to_lowercase()))
+        .cloned()
 }
 
 static INSTALLED_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -548,7 +680,10 @@ fn extract_with_tools(archive: &Path, dest: &Path, kind: &Kind) -> bool {
     let a: OsString = archive.into();
     let mut attempts: Vec<(&str, Vec<OsString>)> = vec![];
     if *kind == Kind::Exe {
-        attempts.push(("innoextract", vec!["-s".into(), "-d".into(), dest.into(), a.clone()]));
+        attempts.push((
+            "innoextract",
+            vec!["-s".into(), "-d".into(), dest.into(), a.clone()],
+        ));
     }
     let mut o = OsString::from("-o");
     o.push(dest);
@@ -570,7 +705,13 @@ fn extract_with_tools(archive: &Path, dest: &Path, kind: &Kind) -> bool {
     false
 }
 
-fn fetch_retry(client: &reqwest::blocking::Client, url: &str, dir: &Path, id: u32, log: &mut dyn FnMut(String)) -> Result<Fetched> {
+fn fetch_retry(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    dir: &Path,
+    id: u32,
+    log: &mut dyn FnMut(String),
+) -> Result<Fetched> {
     let mut last = None;
     for n in 0..3u64 {
         match fetch_file(client, url, dir, id) {
@@ -592,13 +733,19 @@ pub fn install_app(paths: &Paths, app: &App, log: &mut dyn FnMut(String)) -> Res
     let (url, label) = match ov.as_ref().and_then(|o| o.url.clone()) {
         Some(u) => (u, "override".to_string()),
         None => {
-            let dl = app.pick_download().with_context(|| format!("{} nu are link de descărcare", app.name))?;
+            let dl = app
+                .pick_download()
+                .with_context(|| format!("{} nu are link de descărcare", app.name))?;
             (dl.url.clone(), dl.label.clone())
         }
     };
     let _pg = prog_begin(app.id, &app.name);
     let client = http_client()?;
-    let arch = if cfg!(target_pointer_width = "64") { Arch::X64 } else { Arch::X86 };
+    let arch = if cfg!(target_pointer_width = "64") {
+        Arch::X64
+    } else {
+        Arch::X86
+    };
     let dl_dir = paths.cache().join("downloads");
 
     if let Some(d) = app.external_deps() {
@@ -620,25 +767,49 @@ pub fn install_app(paths: &Paths, app: &App, log: &mut dyn FnMut(String)) -> Res
         }
         let _ = std::fs::remove_file(&f.path);
         let Some(asset) = resolved else {
-            return Err(Manual { reason: "pagina de descărcare nu oferă un fișier direct".into(), url: f.final_url }.into());
+            return Err(Manual {
+                reason: "pagina de descărcare nu oferă un fișier direct".into(),
+                url: f.final_url,
+            }
+            .into());
         };
         log(format!("↳ GitHub release: {}", asset.url));
         f = fetch_retry(&client, &asset.url, &dl_dir, app.id, log)?;
         source = f.final_url.clone();
         match &asset.sha256 {
-            Some(exp) if exp.eq_ignore_ascii_case(&f.sha256) => log("✓ SHA-256 verificat față de release-ul GitHub".into()),
+            Some(exp) if exp.eq_ignore_ascii_case(&f.sha256) => {
+                log("✓ SHA-256 verificat față de release-ul GitHub".into())
+            }
             Some(_) => {
                 let _ = std::fs::remove_file(&f.path);
-                anyhow::bail!("suma SHA-256 nu corespunde cu cea publicată de autor — instalare oprită");
+                anyhow::bail!(
+                    "suma SHA-256 nu corespunde cu cea publicată de autor — instalare oprită"
+                );
             }
-            None => log("ℹ release fără sumă de control publicată; nu pot verifica integritatea".into()),
+            None => {
+                log("ℹ release fără sumă de control publicată; nu pot verifica integritatea".into())
+            }
         }
     }
-    finish_install(paths, app, &f.path, source, f.sha256.clone(), ov.and_then(|o| o.exe), true, log)
+    finish_install(
+        paths,
+        app,
+        &f.path,
+        source,
+        f.sha256.clone(),
+        ov.and_then(|o| o.exe),
+        true,
+        log,
+    )
 }
 
 /// Install from a file the user downloaded by hand (for apps reported as "manual").
-pub fn install_from_file(paths: &Paths, app: &App, file: &Path, log: &mut dyn FnMut(String)) -> Result<Installed> {
+pub fn install_from_file(
+    paths: &Paths,
+    app: &App,
+    file: &Path,
+    log: &mut dyn FnMut(String),
+) -> Result<Installed> {
     paths.ensure()?;
     let mut h = Sha256::new();
     let mut rd = File::open(file)?;
@@ -651,7 +822,16 @@ pub fn install_from_file(paths: &Paths, app: &App, file: &Path, log: &mut dyn Fn
         h.update(&buf[..n]);
     }
     let ov = override_for(paths, app).and_then(|o| o.exe);
-    finish_install(paths, app, file, format!("file:{}", file.display()), hex::encode(h.finalize()), ov, false, log)
+    finish_install(
+        paths,
+        app,
+        file,
+        format!("file:{}", file.display()),
+        hex::encode(h.finalize()),
+        ov,
+        false,
+        log,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -672,7 +852,10 @@ fn finish_install(
         && prev.version == app.version
         && prev.sha256 != sha256
     {
-        log(format!("⚠ {}: aceeași versiune, dar hash diferit față de instalarea anterioară", app.name));
+        log(format!(
+            "⚠ {}: aceeași versiune, dar hash diferit față de instalarea anterioară",
+            app.name
+        ));
     }
     let slug = app.slug();
     let final_dir = paths.apps().join(&slug);
@@ -692,16 +875,23 @@ fn finish_install(
         .and_then(|e| safe_rel(&e).map(|r| r.to_string_lossy().replace('\\', "/")))
         .filter(|e| tmp_dir.join(e).is_file())
         .or_else(|| find_main_exe(&tmp_dir, &app.name));
-    let sig = exe.as_ref().map(|e| crate::sig::SigInfo::of(&tmp_dir.join(e)));
+    let sig = exe
+        .as_ref()
+        .map(|e| crate::sig::SigInfo::of(&tmp_dir.join(e)));
     if let Some(si) = &sig {
         log(format!("🔏 {}", si.label()));
     }
-    if REQUIRE_SIGNED.load(std::sync::atomic::Ordering::Relaxed) && !sig.as_ref().is_some_and(|s| s.trusted()) {
+    if REQUIRE_SIGNED.load(std::sync::atomic::Ordering::Relaxed)
+        && !sig.as_ref().is_some_and(|s| s.trusted())
+    {
         let _ = std::fs::remove_dir_all(&tmp_dir);
         if delete_src {
             let _ = std::fs::remove_file(file);
         }
-        anyhow::bail!("{}: executabil nesemnat sau semnătură invalidă (--require-signed)", app.name);
+        anyhow::bail!(
+            "{}: executabil nesemnat sau semnătură invalidă (--require-signed)",
+            app.name
+        );
     }
     // keep the user's settings across reinstall/update
     let saved = if final_dir.exists() {
@@ -717,7 +907,9 @@ fn finish_install(
     };
     // keep the replaced version for `rollback` (only when it really is a different version)
     let kept = match &prev_rec {
-        Some(pr) if pr.version != app.version && final_dir.exists() => crate::rollback::save_prev(paths, pr, &final_dir).is_ok(),
+        Some(pr) if pr.version != app.version && final_dir.exists() => {
+            crate::rollback::save_prev(paths, pr, &final_dir).is_ok()
+        }
         _ => false,
     };
     if !kept {
@@ -759,16 +951,28 @@ fn finish_install(
     all.push(rec.clone());
     all.sort_by_key(|i| i.name.to_lowercase());
     save_installed(paths, &all)?;
-    log(format!("✓ {} instalat{}", app.name, rec.exe.as_deref().map(|e| format!(" ({e})")).unwrap_or_default()));
+    log(format!(
+        "✓ {} instalat{}",
+        app.name,
+        rec.exe
+            .as_deref()
+            .map(|e| format!(" ({e})"))
+            .unwrap_or_default()
+    ));
     Ok(rec)
 }
 
 pub fn uninstall(paths: &Paths, id: u32) -> Result<()> {
     let _g = INSTALLED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = load_installed(paths);
-    let Some(i) = all.iter().find(|i| i.id == id).cloned() else { anyhow::bail!("aplicația nu este instalată") };
+    let Some(i) = all.iter().find(|i| i.id == id).cloned() else {
+        anyhow::bail!("aplicația nu este instalată")
+    };
     let dir = paths.apps().join(&i.slug);
-    anyhow::ensure!(dir.starts_with(paths.apps()) && !i.slug.is_empty() && !i.slug.contains(['/', '\\']), "slug invalid");
+    anyhow::ensure!(
+        dir.starts_with(paths.apps()) && !i.slug.is_empty() && !i.slug.contains(['/', '\\']),
+        "slug invalid"
+    );
     let _ = std::fs::remove_dir_all(&dir);
     crate::rollback::drop_prev(paths, &i.slug);
     all.retain(|x| x.id != id);
@@ -776,12 +980,18 @@ pub fn uninstall(paths: &Paths, id: u32) -> Result<()> {
 }
 
 pub fn run(paths: &Paths, id: u32) -> Result<()> {
-    let i = load_installed(paths).into_iter().find(|i| i.id == id).context("aplicația nu este instalată")?;
+    let i = load_installed(paths)
+        .into_iter()
+        .find(|i| i.id == id)
+        .context("aplicația nu este instalată")?;
     let exe = i.exe.context("nu am găsit un executabil principal")?;
     let dir = paths.apps().join(&i.slug);
     let full = dir.join(safe_rel(&exe).context("cale invalidă")?);
     let work = full.parent().unwrap_or(&dir).to_path_buf();
-    std::process::Command::new(&full).current_dir(work).spawn().with_context(|| format!("pornire {}", full.display()))?;
+    std::process::Command::new(&full)
+        .current_dir(work)
+        .spawn()
+        .with_context(|| format!("pornire {}", full.display()))?;
     Ok(())
 }
 
@@ -798,7 +1008,11 @@ mod tests {
 
     #[test]
     fn checksum_file_parsing() {
-        let t = format!("{}  *app-win64.zip\n{}  other.zip\n", "a".repeat(64), "b".repeat(64));
+        let t = format!(
+            "{}  *app-win64.zip\n{}  other.zip\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        );
         assert_eq!(hash_from_sums(&t, "app-win64.zip"), Some("a".repeat(64)));
         assert_eq!(hash_from_sums(&t, "missing.zip"), None);
     }

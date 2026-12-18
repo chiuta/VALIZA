@@ -88,15 +88,32 @@ impl App {
     pub fn is_open_source(&self) -> bool {
         let l = self.license.to_lowercase();
         const KEYS: &[&str] = &[
-            "gpl", "agpl", "lgpl", "mit", "bsd", "apache", "mpl", "mozilla", "open source", "opensource",
-            "public domain", "zlib", "isc", "unlicense", "cc0", "artistic", "eclipse", "epl",
+            "gpl",
+            "agpl",
+            "lgpl",
+            "mit",
+            "bsd",
+            "apache",
+            "mpl",
+            "mozilla",
+            "open source",
+            "opensource",
+            "public domain",
+            "zlib",
+            "isc",
+            "unlicense",
+            "cc0",
+            "artistic",
+            "eclipse",
+            "epl",
         ];
         KEYS.iter().any(|k| {
             // short keys match whole words, optionally followed by a version ("gplv3", "mpl2");
             // so "mit" does not match "limited"
             if k.len() <= 4 {
                 l.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
-                    w.strip_prefix(k).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == 'v'))
+                    w.strip_prefix(k)
+                        .is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == 'v'))
                 })
             } else {
                 l.contains(k)
@@ -108,12 +125,31 @@ impl App {
     pub fn external_deps(&self) -> Option<String> {
         let d = self.dependencies.trim();
         let l = d.to_lowercase();
-        let needs = [".net", "java", "jre", "vc++", "visual c++", "vcredist", "runtime", "directx", "python", "wine"]
-            .iter()
-            .any(|k| l.contains(k));
-        let packed = ["included", "packed", "bundled", "portable", "embedded", "not required", "none"]
-            .iter()
-            .any(|k| l.contains(k));
+        let needs = [
+            ".net",
+            "java",
+            "jre",
+            "vc++",
+            "visual c++",
+            "vcredist",
+            "runtime",
+            "directx",
+            "python",
+            "wine",
+        ]
+        .iter()
+        .any(|k| l.contains(k));
+        let packed = [
+            "included",
+            "packed",
+            "bundled",
+            "portable",
+            "embedded",
+            "not required",
+            "none",
+        ]
+        .iter()
+        .any(|k| l.contains(k));
         (needs && !packed).then(|| d.to_string())
     }
 
@@ -129,7 +165,11 @@ impl App {
 
     /// Best download for this machine: matching architecture first, then "any", then whatever exists.
     pub fn pick_download(&self) -> Option<&Download> {
-        let want = if cfg!(target_pointer_width = "64") { Arch::X64 } else { Arch::X86 };
+        let want = if cfg!(target_pointer_width = "64") {
+            Arch::X64
+        } else {
+            Arch::X86
+        };
         self.downloads
             .iter()
             .find(|d| d.arch == want)
@@ -169,10 +209,17 @@ mod tests {
 
     #[test]
     fn external_deps_detection() {
-        let mk = |d: &str| App { dependencies: d.into(), ..Default::default() };
+        let mk = |d: &str| App {
+            dependencies: d.into(),
+            ..Default::default()
+        };
         assert!(mk(".NET Framework 4.8").external_deps().is_some());
         assert!(mk("Java v13 (included)").external_deps().is_none());
-        assert!(mk("All custom dependencies are packed in the archive.").external_deps().is_none());
+        assert!(
+            mk("All custom dependencies are packed in the archive.")
+                .external_deps()
+                .is_none()
+        );
         assert!(mk("").external_deps().is_none());
         assert!(mk("Visual C++ 2015 runtime").external_deps().is_some());
     }

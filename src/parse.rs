@@ -33,7 +33,11 @@ static SIZE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\d+(?:[.,]\d+)?\s*(KB|MB|GB)\b").unwrap());
 
 fn key(label: &str) -> String {
-    label.chars().filter(|c| c.is_ascii_alphabetic()).collect::<String>().to_lowercase()
+    label
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_lowercase()
 }
 
 fn yes_no(v: &str) -> Option<bool> {
@@ -50,8 +54,16 @@ fn yes_no(v: &str) -> Option<bool> {
 fn split_category(label: &str, sc: Option<u32>) -> Category {
     let name = COUNT_RE.replace(label, "").to_string();
     match name.split_once(" - ") {
-        Some((t, s)) => Category { sc, top: t.trim().into(), sub: s.trim().into() },
-        None => Category { sc, top: name.trim().into(), sub: String::new() },
+        Some((t, s)) => Category {
+            sc,
+            top: t.trim().into(),
+            sub: s.trim().into(),
+        },
+        None => Category {
+            sc,
+            top: name.trim().into(),
+            sub: String::new(),
+        },
     }
 }
 
@@ -72,11 +84,23 @@ pub fn parse_listing(html: &str, base: &Url) -> Vec<App> {
     );
     let mut out = Vec::new();
     for e in doc.select(&s_entry) {
-        let Some(a) = e.select(&s_name).next() else { continue };
+        let Some(a) = e.select(&s_name).next() else {
+            continue;
+        };
         let href = a.value().attr("href").unwrap_or("");
-        let Some(id) = ID_RE.captures(href).and_then(|c| c[1].parse::<u32>().ok()) else { continue };
-        let mut app = App { id, name: text(a), ..Default::default() };
-        app.page_url = format!("{}index.php?id={}", base.join("/").map(|u| u.to_string()).unwrap_or_default(), id);
+        let Some(id) = ID_RE.captures(href).and_then(|c| c[1].parse::<u32>().ok()) else {
+            continue;
+        };
+        let mut app = App {
+            id,
+            name: text(a),
+            ..Default::default()
+        };
+        app.page_url = format!(
+            "{}index.php?id={}",
+            base.join("/").map(|u| u.to_string()).unwrap_or_default(),
+            id
+        );
         if let Some(v) = e.select(&s_ver).next() {
             let v = text(v);
             app.version = v.strip_prefix(['v', 'V']).unwrap_or(&v).to_string();
@@ -96,7 +120,9 @@ pub fn parse_listing(html: &str, base: &Url) -> Vec<App> {
             .and_then(|h| base.join(h).ok())
             .map(|u| u.to_string());
         for d in e.select(&s_dl) {
-            let Some(h) = d.value().attr("href") else { continue };
+            let Some(h) = d.value().attr("href") else {
+                continue;
+            };
             let Ok(u) = base.join(h) else { continue };
             let label = text(d);
             let l = label.to_lowercase();
@@ -108,7 +134,11 @@ pub fn parse_listing(html: &str, base: &Url) -> Vec<App> {
             } else {
                 Arch::Any
             };
-            app.downloads.push(Download { label, url: u.to_string(), arch });
+            app.downloads.push(Download {
+                label,
+                url: u.to_string(),
+                arch,
+            });
         }
         if let Some(s) = e.select(&s_syn).next() {
             let d = text(s);
@@ -147,7 +177,11 @@ pub fn parse_listing(html: &str, base: &Url) -> Vec<App> {
                 "license" => app.license = v,
                 "howtoextract" => app.how_to_extract = v,
                 k if k.starts_with("similar") => {
-                    app.similar = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+                    app.similar = v
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
                 }
                 _ => {}
             }
@@ -168,7 +202,11 @@ pub fn parse_all_categories(html: &str) -> Vec<CatInfo> {
             top = COUNT_RE.replace(&text(el), "").to_string();
             continue;
         }
-        let Some(sc) = el.value().attr("href").and_then(|h| SC_RE.captures(h)).and_then(|c| c[1].parse::<u32>().ok())
+        let Some(sc) = el
+            .value()
+            .attr("href")
+            .and_then(|h| SC_RE.captures(h))
+            .and_then(|c| c[1].parse::<u32>().ok())
         else {
             continue;
         };
@@ -176,16 +214,26 @@ pub fn parse_all_categories(html: &str) -> Vec<CatInfo> {
             continue;
         }
         let t = text(el);
-        let count = COUNT_RE.captures(&t).and_then(|c| c[1].parse().ok()).unwrap_or(0);
-        out.push(CatInfo { sc, top: top.clone(), sub: COUNT_RE.replace(&t, "").to_string(), count });
+        let count = COUNT_RE
+            .captures(&t)
+            .and_then(|c| c[1].parse().ok())
+            .unwrap_or(0);
+        out.push(CatInfo {
+            sc,
+            top: top.clone(),
+            sub: COUNT_RE.replace(&t, "").to_string(),
+            count,
+        });
     }
     out
 }
 
 /// Highest page number linked from a category page (1 when there is no pagination).
 pub fn max_page(html: &str, sc: u32) -> u32 {
-    static A: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[?&;]p=(\d+)&(?:amp;)?sc=(\d+)").unwrap());
-    static B: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[?&;]sc=(\d+)&(?:amp;)?p=(\d+)").unwrap());
+    static A: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[?&;]p=(\d+)&(?:amp;)?sc=(\d+)").unwrap());
+    static B: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[?&;]sc=(\d+)&(?:amp;)?p=(\d+)").unwrap());
     let mut m = 1;
     for c in A.captures_iter(html) {
         if c[2].parse() == Ok(sc) {
@@ -235,20 +283,29 @@ mod tests {
         let apps = parse_listing(ENTRY, &base);
         assert_eq!(apps.len(), 1);
         let a = &apps[0];
-        assert_eq!((a.id, a.name.as_str(), a.version.as_str()), (2639, "RSS Guard", "5.3.0"));
+        assert_eq!(
+            (a.id, a.name.as_str(), a.version.as_str()),
+            (2639, "RSS Guard", "5.3.0")
+        );
         assert_eq!(a.categories.len(), 2);
         assert_eq!(a.categories[0].top, "Internet");
         assert_eq!(a.categories[0].sub, "RSS Readers");
         assert_eq!(a.categories[0].sc, Some(1));
         assert_eq!(a.downloads.len(), 2);
         assert_eq!(a.downloads[1].arch, Arch::X64);
-        assert_eq!(a.downloads[1].url, "https://www.portablefreeware.com/download.php?dd64=2639");
+        assert_eq!(
+            a.downloads[1].url,
+            "https://www.portablefreeware.com/download.php?dd64=2639"
+        );
         assert_eq!(a.stealth, Some(false));
         assert!(a.is_open_source());
         assert_eq!(a.size_mb(), Some(232.0));
         assert_eq!(a.released, "12 Nov 2026");
         assert_eq!(a.similar.len(), 3);
-        assert_eq!(a.website.as_deref(), Some("https://github.com/martinrotter/rssguard"));
+        assert_eq!(
+            a.website.as_deref(),
+            Some("https://github.com/martinrotter/rssguard")
+        );
     }
 
     #[test]
@@ -257,7 +314,10 @@ mod tests {
         <li><h3><a href="index.php?sc=39">Conversion (17)</a></h3></li></ul></div><h2>Internet</h2><div class="subcategory"><ul><li><h3><a href="index.php?sc=1">RSS Readers (13)</a></h3></li></ul></div>"#;
         let c = parse_all_categories(html);
         assert_eq!(c.len(), 3);
-        assert_eq!((c[0].top.as_str(), c[0].sub.as_str(), c[0].count), ("Audio", "Catalogers", 5));
+        assert_eq!(
+            (c[0].top.as_str(), c[0].sub.as_str(), c[0].count),
+            ("Audio", "Catalogers", 5)
+        );
         assert_eq!(c[2].top, "Internet");
         let p = r#"<a href="index.php?p=2&amp;sc=1">2</a><a href="index.php?p=3&amp;sc=1">3</a><a href="index.php?p=9&amp;sc=7">x</a>"#;
         assert_eq!(max_page(p, 1), 3);
@@ -266,7 +326,10 @@ mod tests {
 
     #[test]
     fn license_detection_is_word_aware() {
-        let mut a = App { license: "Freeware (limited)".into(), ..Default::default() };
+        let mut a = App {
+            license: "Freeware (limited)".into(),
+            ..Default::default()
+        };
         assert!(!a.is_open_source());
         a.license = "MIT".into();
         assert!(a.is_open_source());

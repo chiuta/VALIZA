@@ -1,18 +1,24 @@
 //! VALIZA — a portable-software platform in the spirit of PortableApps.com / LiberKey / LupoPenSuite,
 //! that indexes PortableFreeware.com and installs apps automatically, individually or as category bundles.
 
-
 use anyhow::Result;
-use valiza::{changes, config, rollback, sync, backup, bundle, catalog, crawl, install, menu, model, pack, selfupdate, sig, ui, install_many};
 use bundle::Filter;
 use catalog::{Catalog, Paths};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use model::App;
 use std::path::PathBuf;
 use std::time::Duration;
+use valiza::{
+    backup, bundle, catalog, changes, config, crawl, install, install_many, menu, model, pack,
+    rollback, selfupdate, sig, sync, ui,
+};
 
 #[derive(Parser)]
-#[command(name = "valiza", version, about = "Platformă de software portabil: indexează PortableFreeware.com și instalează pe bundle-uri de categorii")]
+#[command(
+    name = "valiza",
+    version,
+    about = "Platformă de software portabil: indexează PortableFreeware.com și instalează pe bundle-uri de categorii"
+)]
 struct Cli {
     /// Rădăcina platformei (implicit: folderul executabilului, deci totul rămâne portabil)
     #[arg(long, global = true)]
@@ -51,7 +57,14 @@ struct Filt {
 
 impl From<Filt> for Filter {
     fn from(f: Filt) -> Filter {
-        Filter { open_source: f.open_source, stealth: f.stealth, max_mb: f.max_mb, limit: f.limit, subs: f.subs, exclude: f.exclude }
+        Filter {
+            open_source: f.open_source,
+            stealth: f.stealth,
+            max_mb: f.max_mb,
+            limit: f.limit,
+            subs: f.subs,
+            exclude: f.exclude,
+        }
     }
 }
 
@@ -277,11 +290,18 @@ fn dir_size(d: &std::path::Path) -> u64 {
 static JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(3);
 
 fn jobs_eff(j: usize) -> usize {
-    if j > 0 { j } else { JOBS.load(std::sync::atomic::Ordering::Relaxed) }
+    if j > 0 {
+        j
+    } else {
+        JOBS.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 fn default_root() -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| PathBuf::from("."))
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn main() -> Result<()> {
@@ -293,14 +313,22 @@ fn main() -> Result<()> {
     install::require_signed(cli.require_signed || cfg.require_signed);
     let mut say = |s: String| println!("{s}");
     match cli.cmd {
-        Cmd::Index { delay_ms, max_age_days, only_sc, changed_only, from_html } => {
+        Cmd::Index {
+            delay_ms,
+            max_age_days,
+            only_sc,
+            changed_only,
+            from_html,
+        } => {
             let old = Catalog::load(&paths).ok().filter(|c| !c.apps.is_empty());
             let cat = match from_html {
                 Some(d) => crawl::index_from_dir(&d)?,
                 None => crawl::build_index(
                     &paths,
                     &crawl::Options {
-                        delay: Duration::from_millis(delay_ms.unwrap_or(cfg.index_delay_ms).max(500)),
+                        delay: Duration::from_millis(
+                            delay_ms.unwrap_or(cfg.index_delay_ms).max(500),
+                        ),
                         max_age: Duration::from_secs(max_age_days * 86400),
                         only_sc,
                         changed_only,
@@ -312,9 +340,19 @@ fn main() -> Result<()> {
             if let Some(old) = old.filter(|_| only_sc.is_none()) {
                 let c = changes::diff(&old, &cat);
                 changes::save(&paths, &c)?;
-                println!("Schimbări: {} noi, {} cu versiune nouă, {} dispărute (vezi `valiza news`)", c.added.len(), c.updated.len(), c.removed.len());
+                println!(
+                    "Schimbări: {} noi, {} cu versiune nouă, {} dispărute (vezi `valiza news`)",
+                    c.added.len(),
+                    c.updated.len(),
+                    c.removed.len()
+                );
             }
-            println!("Catalog salvat: {} aplicații, {} categorii → {}", cat.apps.len(), cat.categories.len(), paths.catalog_file().display());
+            println!(
+                "Catalog salvat: {} aplicații, {} categorii → {}",
+                cat.apps.len(),
+                cat.categories.len(),
+                paths.catalog_file().display()
+            );
         }
         Cmd::Config { args } => {
             let mut c = config::load(&paths);
@@ -326,12 +364,18 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&c)?);
         }
         Cmd::Schedule { at, apply, remove } => {
-            let (h, m) = at.split_once(':').and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))).filter(|(h, m)| *h < 24 && *m < 60).ok_or_else(|| anyhow::anyhow!("ora trebuie să fie HH:MM"))?;
+            let (h, m) = at
+                .split_once(':')
+                .and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?)))
+                .filter(|(h, m)| *h < 24 && *m < 60)
+                .ok_or_else(|| anyhow::anyhow!("ora trebuie să fie HH:MM"))?;
             let exe = std::env::current_exe()?;
             let root = paths.root.display().to_string();
             if cfg!(windows) {
                 if remove {
-                    let st = std::process::Command::new("schtasks").args(["/Delete", "/TN", "VALIZA-update", "/F"]).status()?;
+                    let st = std::process::Command::new("schtasks")
+                        .args(["/Delete", "/TN", "VALIZA-update", "/F"])
+                        .status()?;
                     anyhow::ensure!(st.success(), "schtasks a eșuat");
                     println!("Sarcina a fost ștearsă.");
                     return Ok(());
@@ -339,36 +383,70 @@ fn main() -> Result<()> {
                 let cmdline = format!("\"{}\" --root \"{}\" update", exe.display(), root);
                 let t = format!("{h:02}:{m:02}");
                 if apply {
-                    let st = std::process::Command::new("schtasks").args(["/Create", "/SC", "DAILY", "/TN", "VALIZA-update", "/ST", &t, "/TR", &cmdline, "/F"]).status()?;
+                    let st = std::process::Command::new("schtasks")
+                        .args([
+                            "/Create",
+                            "/SC",
+                            "DAILY",
+                            "/TN",
+                            "VALIZA-update",
+                            "/ST",
+                            &t,
+                            "/TR",
+                            &cmdline,
+                            "/F",
+                        ])
+                        .status()?;
                     anyhow::ensure!(st.success(), "schtasks a eșuat");
                     println!("Sarcina VALIZA-update creată, zilnic la {t}.");
                 } else {
-                    println!("Comandă (adaugă --apply ca să o creez eu):\nschtasks /Create /SC DAILY /TN VALIZA-update /ST {t} /TR '{cmdline}' /F");
+                    println!(
+                        "Comandă (adaugă --apply ca să o creez eu):\nschtasks /Create /SC DAILY /TN VALIZA-update /ST {t} /TR '{cmdline}' /F"
+                    );
                 }
             } else {
-                println!("Linie pentru `crontab -e`:\n{m} {h} * * * '{}' --root '{root}' update", exe.display());
+                println!(
+                    "Linie pentru `crontab -e`:\n{m} {h} * * * '{}' --root '{root}' update",
+                    exe.display()
+                );
                 if apply || remove {
-                    println!("(Pe acest sistem nu modific crontab-ul singur; copiază linia de mai sus.)");
+                    println!(
+                        "(Pe acest sistem nu modific crontab-ul singur; copiază linia de mai sus.)"
+                    );
                 }
             }
         }
         Cmd::News => match changes::load(&paths) {
             Some(c) if !c.is_empty() => {
-                for a in &c.added { println!("  + {} {}", a.name, a.version); }
-                for u in &c.updated { println!("  ↑ {} {} → {}", u.name, u.from, u.to); }
-                for r in &c.removed { println!("  - {}", r.name); }
+                for a in &c.added {
+                    println!("  + {} {}", a.name, a.version);
+                }
+                for u in &c.updated {
+                    println!("  ↑ {} {} → {}", u.name, u.from, u.to);
+                }
+                for r in &c.removed {
+                    println!("  - {}", r.name);
+                }
             }
-            _ => println!("Nicio schimbare înregistrată (rulează `valiza index` din nou mai târziu)."),
+            _ => println!(
+                "Nicio schimbare înregistrată (rulează `valiza index` din nou mai târziu)."
+            ),
         },
         Cmd::Where { app } => {
             let id = installed_id(&paths, &app)?;
-            let i = install::load_installed(&paths).into_iter().find(|i| i.id == id).unwrap();
+            let i = install::load_installed(&paths)
+                .into_iter()
+                .find(|i| i.id == id)
+                .unwrap();
             println!("{}", paths.apps().join(&i.slug).display());
         }
         Cmd::Check { app } => {
             let all = install::load_installed(&paths);
             let sel: Vec<_> = match &app {
-                Some(a) => { let id = installed_id(&paths, a)?; all.into_iter().filter(|i| i.id == id).collect() }
+                Some(a) => {
+                    let id = installed_id(&paths, a)?;
+                    all.into_iter().filter(|i| i.id == id).collect()
+                }
                 None => all,
             };
             let mut bad = 0;
@@ -381,12 +459,18 @@ fn main() -> Result<()> {
                 } else {
                     bad += 1;
                     println!("✗  {}", i.name);
-                    for f in &r.modified { println!("     modificat: {f}"); }
-                    for f in &r.missing { println!("     lipsește:  {f}"); }
+                    for f in &r.modified {
+                        println!("     modificat: {f}");
+                    }
+                    for f in &r.missing {
+                        println!("     lipsește:  {f}");
+                    }
                 }
             }
             if bad > 0 {
-                println!("{bad} aplicații cu probleme. Reinstalează-le sau vezi `valiza rollback`.");
+                println!(
+                    "{bad} aplicații cu probleme. Reinstalează-le sau vezi `valiza rollback`."
+                );
                 std::process::exit(2);
             }
         }
@@ -406,14 +490,30 @@ fn main() -> Result<()> {
                 println!("{:<18} {:<18} {n} aplicații", b.id, b.name);
             }
         }
-        Cmd::List { query, top, sub, installed, json } => {
+        Cmd::List {
+            query,
+            top,
+            sub,
+            installed,
+            json,
+        } => {
             if installed {
                 for i in install::load_installed(&paths) {
-                    println!("{:>5}  {:<32} {:<12} {}", i.id, i.name, i.version, i.exe.unwrap_or_default());
+                    println!(
+                        "{:>5}  {:<32} {:<12} {}",
+                        i.id,
+                        i.name,
+                        i.version,
+                        i.exe.unwrap_or_default()
+                    );
                 }
             } else {
                 let cat = Catalog::load(&paths)?;
-                let hits = cat.search(query.as_deref().unwrap_or(""), top.as_deref(), sub.as_deref());
+                let hits = cat.search(
+                    query.as_deref().unwrap_or(""),
+                    top.as_deref(),
+                    sub.as_deref(),
+                );
                 if json {
                     let v: Vec<_> = hits
                         .iter()
@@ -427,12 +527,21 @@ fn main() -> Result<()> {
                     println!("{}", serde_json::to_string_pretty(&v)?);
                 } else {
                     for a in hits {
-                        println!("{:>5}  {:<32} {:<12} {}", a.id, a.name, a.version, a.license);
+                        println!(
+                            "{:>5}  {:<32} {:<12} {}",
+                            a.id, a.name, a.version, a.license
+                        );
                     }
                 }
             }
         }
-        Cmd::Install { apps, bundle: b, filt, dry_run, jobs } => {
+        Cmd::Install {
+            apps,
+            bundle: b,
+            filt,
+            dry_run,
+            jobs,
+        } => {
             let cat = Catalog::load(&paths)?;
             let filter: Filter = filt.into();
             let mut list: Vec<&App> = Vec::new();
@@ -447,7 +556,10 @@ fn main() -> Result<()> {
                     }
                 }
             }
-            anyhow::ensure!(!list.is_empty(), "nimic de instalat — dă nume de aplicații sau --bundle");
+            anyhow::ensure!(
+                !list.is_empty(),
+                "nimic de instalat — dă nume de aplicații sau --bundle"
+            );
             let mb: f64 = list.iter().filter_map(|a| a.size_mb()).sum::<f64>() + 0.0;
             println!("{} aplicații (~{:.0} MB neprelucrat)", list.len(), mb);
             if dry_run {
@@ -457,7 +569,10 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             let s = install_many(&paths, &list, jobs_eff(jobs), &|l| println!("{l}"));
-            println!("Gata: {} instalate, {} manuale, {} eșuate", s.ok, s.manual, s.failed);
+            println!(
+                "Gata: {} instalate, {} manuale, {} eșuate",
+                s.ok, s.manual, s.failed
+            );
         }
         Cmd::Update { jobs } => {
             let cat = Catalog::load(&paths)?;
@@ -470,19 +585,29 @@ fn main() -> Result<()> {
                 println!("Totul este la zi.");
             } else {
                 let s = install_many(&paths, &todo, jobs_eff(jobs), &|l| println!("{l}"));
-                println!("Gata: {} actualizate, {} manuale, {} eșuate", s.ok, s.manual, s.failed);
+                println!(
+                    "Gata: {} actualizate, {} manuale, {} eșuate",
+                    s.ok, s.manual, s.failed
+                );
             }
         }
         Cmd::Import { app, file } => {
             let cat = Catalog::load(&paths)?;
             install::install_from_file(&paths, cat.find(&app)?, &file, &mut say)?;
         }
-        Cmd::Shortcuts => println!("{} scurtături în {}", menu::shortcuts(&paths)?, paths.root.join("Menu").display()),
+        Cmd::Shortcuts => println!(
+            "{} scurtături în {}",
+            menu::shortcuts(&paths)?,
+            paths.root.join("Menu").display()
+        ),
         Cmd::Menu => menu::interactive(&paths)?,
         Cmd::Backup { app } => {
             let ids: Vec<u32> = match app {
                 Some(a) => vec![installed_id(&paths, &a)?],
-                None => install::load_installed(&paths).iter().map(|i| i.id).collect(),
+                None => install::load_installed(&paths)
+                    .iter()
+                    .map(|i| i.id)
+                    .collect(),
             };
             for id in ids {
                 match backup::backup(&paths, id)? {
@@ -504,10 +629,32 @@ fn main() -> Result<()> {
                     println!("  {k:<14} {v}");
                 }
             };
-            let yn = |o: Option<bool>| match o { Some(true) => "da", Some(false) => "nu", None => "" };
+            let yn = |o: Option<bool>| match o {
+                Some(true) => "da",
+                Some(false) => "nu",
+                None => "",
+            };
             show("Descriere", &a.description);
-            show("Categorii", &a.categories.iter().map(|c| format!("{} › {}", c.top, c.sub)).collect::<Vec<_>>().join("; "));
-            show("Licență", &format!("{}{}", a.license, if a.is_open_source() { "  [open-source]" } else { "" }));
+            show(
+                "Categorii",
+                &a.categories
+                    .iter()
+                    .map(|c| format!("{} › {}", c.top, c.sub))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            );
+            show(
+                "Licență",
+                &format!(
+                    "{}{}",
+                    a.license,
+                    if a.is_open_source() {
+                        "  [open-source]"
+                    } else {
+                        ""
+                    }
+                ),
+            );
             show("Dimensiune", &a.size);
             show("Lansat", &a.released);
             show("Rulează pe", &a.runs_on);
@@ -521,11 +668,22 @@ fn main() -> Result<()> {
                 show("Descărcare", &format!("{} ({:?})", d.label, d.arch));
             }
             show("Similare", &a.similar.join(", "));
-            if let Some(i) = install::load_installed(&paths).iter().find(|i| i.id == a.id) {
+            if let Some(i) = install::load_installed(&paths)
+                .iter()
+                .find(|i| i.id == a.id)
+            {
                 if let Some(pv) = rollback::previous(&paths, &i.slug) {
                     show("Rollback", &format!("disponibil la {}", pv.version));
                 }
-                show("Instalat", &format!("{}{} — {}", i.version, if i.pinned { " (fixat)" } else { "" }, i.exe.clone().unwrap_or_default()));
+                show(
+                    "Instalat",
+                    &format!(
+                        "{}{} — {}",
+                        i.version,
+                        if i.pinned { " (fixat)" } else { "" },
+                        i.exe.clone().unwrap_or_default()
+                    ),
+                );
                 show("Semnătură", i.signature.as_deref().unwrap_or(""));
             }
         }
@@ -533,14 +691,37 @@ fn main() -> Result<()> {
             let cat = Catalog::load(&paths)?;
             let n = cat.apps.len();
             println!("{n} aplicații în {} categorii", cat.categories.len());
-            println!("  cu link de descărcare: {}", cat.apps.iter().filter(|a| !a.downloads.is_empty()).count());
-            println!("  open-source:           {}", cat.apps.iter().filter(|a| a.is_open_source()).count());
-            println!("  fără urme (stealth):   {}", cat.apps.iter().filter(|a| a.stealth == Some(true)).count());
-            println!("  cu dependențe externe: {}", cat.apps.iter().filter(|a| a.external_deps().is_some()).count());
-            let mut per: Vec<(String, usize)> = cat.top_categories().into_iter().map(|t| {
-                let c = cat.apps.iter().filter(|a| a.categories.iter().any(|x| x.top == t)).count();
-                (t, c)
-            }).collect();
+            println!(
+                "  cu link de descărcare: {}",
+                cat.apps.iter().filter(|a| !a.downloads.is_empty()).count()
+            );
+            println!(
+                "  open-source:           {}",
+                cat.apps.iter().filter(|a| a.is_open_source()).count()
+            );
+            println!(
+                "  fără urme (stealth):   {}",
+                cat.apps.iter().filter(|a| a.stealth == Some(true)).count()
+            );
+            println!(
+                "  cu dependențe externe: {}",
+                cat.apps
+                    .iter()
+                    .filter(|a| a.external_deps().is_some())
+                    .count()
+            );
+            let mut per: Vec<(String, usize)> = cat
+                .top_categories()
+                .into_iter()
+                .map(|t| {
+                    let c = cat
+                        .apps
+                        .iter()
+                        .filter(|a| a.categories.iter().any(|x| x.top == t))
+                        .count();
+                    (t, c)
+                })
+                .collect();
             per.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
             println!("Pe categorii:");
             for (t, c) in per {
@@ -568,7 +749,14 @@ fn main() -> Result<()> {
             let (from, to) = rollback::rollback(&paths, installed_id(&paths, &app)?)?;
             println!("{from} → {to}");
         }
-        Cmd::Sync { file, init, dry_run, prune, yes, jobs } => {
+        Cmd::Sync {
+            file,
+            init,
+            dry_run,
+            prune,
+            yes,
+            jobs,
+        } => {
             let mf = file.unwrap_or_else(|| paths.data().join("manifest.json"));
             if init {
                 let m = sync::from_installed(&install::load_installed(&paths));
@@ -577,23 +765,52 @@ fn main() -> Result<()> {
                 println!("Manifest scris: {}", mf.display());
                 return Ok(());
             }
-            let m: sync::Manifest = serde_json::from_str(&std::fs::read_to_string(&mf).map_err(|e| anyhow::anyhow!("{}: {e} (creează-l cu `sync --init`)", mf.display()))?)?;
+            let m: sync::Manifest =
+                serde_json::from_str(&std::fs::read_to_string(&mf).map_err(|e| {
+                    anyhow::anyhow!("{}: {e} (creează-l cu `sync --init`)", mf.display())
+                })?)?;
             let cat = Catalog::load(&paths)?;
             let inst = install::load_installed(&paths);
             let pl = sync::plan(&cat, &paths, &m, &inst);
-            let name = |id: &u32| cat.by_id(*id).map(|a| a.name.clone()).or_else(|| inst.iter().find(|i| i.id == *id).map(|i| i.name.clone())).unwrap_or_else(|| id.to_string());
-            println!("De instalat: {}  |  de actualizat: {}  |  în plus: {}", pl.install.len(), pl.update.len(), pl.prune.len());
-            for id in &pl.install { println!("  + {}", name(id)); }
-            for id in &pl.update { println!("  ↑ {}", name(id)); }
-            for id in &pl.prune { println!("  {} {}", if prune { "-" } else { "·" }, name(id)); }
-            for m in &pl.missing { println!("  ! negăsit în catalog: {m}"); }
+            let name = |id: &u32| {
+                cat.by_id(*id)
+                    .map(|a| a.name.clone())
+                    .or_else(|| inst.iter().find(|i| i.id == *id).map(|i| i.name.clone()))
+                    .unwrap_or_else(|| id.to_string())
+            };
+            println!(
+                "De instalat: {}  |  de actualizat: {}  |  în plus: {}",
+                pl.install.len(),
+                pl.update.len(),
+                pl.prune.len()
+            );
+            for id in &pl.install {
+                println!("  + {}", name(id));
+            }
+            for id in &pl.update {
+                println!("  ↑ {}", name(id));
+            }
+            for id in &pl.prune {
+                println!("  {} {}", if prune { "-" } else { "·" }, name(id));
+            }
+            for m in &pl.missing {
+                println!("  ! negăsit în catalog: {m}");
+            }
             if dry_run {
                 return Ok(());
             }
-            let todo: Vec<&App> = pl.install.iter().chain(&pl.update).filter_map(|i| cat.by_id(*i)).collect();
+            let todo: Vec<&App> = pl
+                .install
+                .iter()
+                .chain(&pl.update)
+                .filter_map(|i| cat.by_id(*i))
+                .collect();
             if !todo.is_empty() {
                 let s = install_many(&paths, &todo, jobs_eff(jobs), &|l| println!("{l}"));
-                println!("Gata: {} ok, {} manuale, {} eșuate", s.ok, s.manual, s.failed);
+                println!(
+                    "Gata: {} ok, {} manuale, {} eșuate",
+                    s.ok, s.manual, s.failed
+                );
             }
             if prune {
                 if yes {
@@ -611,7 +828,13 @@ fn main() -> Result<()> {
             let mut n = 0;
             for i in install::load_installed(&paths) {
                 if let Some(a) = cat.by_id(i.id).filter(|a| a.version != i.version) {
-                    println!("{:<32} {} → {}{}", i.name, i.version, a.version, if i.pinned { "  (fixat)" } else { "" });
+                    println!(
+                        "{:<32} {} → {}{}",
+                        i.name,
+                        i.version,
+                        a.version,
+                        if i.pinned { "  (fixat)" } else { "" }
+                    );
                     n += 1;
                 }
             }
@@ -621,7 +844,11 @@ fn main() -> Result<()> {
         }
         Cmd::Doctor => {
             match Catalog::load(&paths) {
-                Ok(c) => println!("Catalog: {} aplicații, {} categorii", c.apps.len(), c.categories.len()),
+                Ok(c) => println!(
+                    "Catalog: {} aplicații, {} categorii",
+                    c.apps.len(),
+                    c.categories.len()
+                ),
                 Err(_) => println!("Catalog: lipsește (rulează `valiza index`)"),
             }
             let inst = install::load_installed(&paths);
@@ -633,7 +860,10 @@ fn main() -> Result<()> {
                     println!("✗ {} — folderul lipsește", i.name);
                     problems += 1;
                 } else if i.exe.as_ref().is_none_or(|e| !dir.join(e).is_file()) {
-                    println!("⚠ {} — executabil principal necunoscut (fixează-l în Data/overrides.json)", i.name);
+                    println!(
+                        "⚠ {} — executabil principal necunoscut (fixează-l în Data/overrides.json)",
+                        i.name
+                    );
                     problems += 1;
                 }
             }
@@ -647,8 +877,20 @@ fn main() -> Result<()> {
                 }
             }
             let mb = |p: PathBuf| dir_size(&p) as f64 / 1_048_576.0;
-            println!("Spațiu: Apps {:.0} MB, Cache {:.0} MB, Backups {:.0} MB", mb(paths.apps()), mb(paths.cache()), mb(paths.backups()));
-            println!("{}", if problems == 0 { "Nicio problemă." } else { "Probleme găsite — vezi mai sus." });
+            println!(
+                "Spațiu: Apps {:.0} MB, Cache {:.0} MB, Backups {:.0} MB",
+                mb(paths.apps()),
+                mb(paths.cache()),
+                mb(paths.backups())
+            );
+            println!(
+                "{}",
+                if problems == 0 {
+                    "Nicio problemă."
+                } else {
+                    "Probleme găsite — vezi mai sus."
+                }
+            );
         }
         Cmd::Clean { html, prev } => {
             let mut freed = dir_size(&paths.cache().join("downloads"));
@@ -666,35 +908,68 @@ fn main() -> Result<()> {
         Cmd::Bundle { cmd } => {
             let mut v = bundle::custom_bundles(&paths);
             match cmd {
-                BundleCmd::New { id, name, tops, apps, filt } => {
+                BundleCmd::New {
+                    id,
+                    name,
+                    tops,
+                    apps,
+                    filt,
+                } => {
                     let sid = model::slugify(&id);
-                    anyhow::ensure!(!tops.is_empty() || !apps.is_empty(), "dă cel puțin o --top sau o --app");
+                    anyhow::ensure!(
+                        !tops.is_empty() || !apps.is_empty(),
+                        "dă cel puțin o --top sau o --app"
+                    );
                     v.retain(|b| b.id != sid);
-                    v.push(bundle::Bundle { name: name.unwrap_or_else(|| id.clone()), id: sid.clone(), top: tops, names: apps, filter: filt.into() });
+                    v.push(bundle::Bundle {
+                        name: name.unwrap_or_else(|| id.clone()),
+                        id: sid.clone(),
+                        top: tops,
+                        names: apps,
+                        filter: filt.into(),
+                    });
                     bundle::save_custom(&paths, &v)?;
-                    println!("Pachet '{sid}' salvat în {}", paths.bundles_file().display());
+                    println!(
+                        "Pachet '{sid}' salvat în {}",
+                        paths.bundles_file().display()
+                    );
                 }
                 BundleCmd::Export { id, file } => {
                     let cat = Catalog::load(&paths)?;
                     let b = bundle::find_bundle(&cat, &paths, &id)?;
                     let json = serde_json::to_string_pretty(&b)?;
                     match file {
-                        Some(f) => { std::fs::write(&f, json)?; println!("Scris: {}", f.display()); }
+                        Some(f) => {
+                            std::fs::write(&f, json)?;
+                            println!("Scris: {}", f.display());
+                        }
                         None => println!("{json}"),
                     }
                 }
                 BundleCmd::Import { file } => {
-                    let mut b: bundle::Bundle = serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+                    let mut b: bundle::Bundle =
+                        serde_json::from_str(&std::fs::read_to_string(&file)?)?;
                     b.id = model::slugify(&b.id);
-                    anyhow::ensure!(!b.id.is_empty() && (!b.top.is_empty() || !b.names.is_empty()), "fișier de pachet invalid");
+                    anyhow::ensure!(
+                        !b.id.is_empty() && (!b.top.is_empty() || !b.names.is_empty()),
+                        "fișier de pachet invalid"
+                    );
                     v.retain(|x| x.id != b.id);
-                    println!("Pachet '{}' importat ({} categorii, {} aplicații).", b.id, b.top.len(), b.names.len());
+                    println!(
+                        "Pachet '{}' importat ({} categorii, {} aplicații).",
+                        b.id,
+                        b.top.len(),
+                        b.names.len()
+                    );
                     v.push(b);
                     bundle::save_custom(&paths, &v)?;
                 }
                 BundleCmd::Rm { id } => {
                     let sid = model::slugify(&id);
-                    anyhow::ensure!(v.iter().any(|b| b.id == sid), "'{id}' nu este un pachet propriu");
+                    anyhow::ensure!(
+                        v.iter().any(|b| b.id == sid),
+                        "'{id}' nu este un pachet propriu"
+                    );
                     v.retain(|b| b.id != sid);
                     bundle::save_custom(&paths, &v)?;
                     println!("Șters.");
@@ -715,7 +990,10 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Export { out, apps } => {
-            let ids = apps.iter().map(|a| installed_id(&paths, a)).collect::<Result<Vec<_>>>()?;
+            let ids = apps
+                .iter()
+                .map(|a| installed_id(&paths, a))
+                .collect::<Result<Vec<_>>>()?;
             let (n, f) = pack::export(&paths, &ids, &out)?;
             println!("{n} aplicații și {f} fișiere de setări → {}", out.display());
         }
@@ -735,16 +1013,29 @@ fn main() -> Result<()> {
             }
             if !todo.is_empty() {
                 let s = install_many(&paths, &todo, jobs_eff(jobs), &|l| println!("{l}"));
-                println!("Instalare: {} ok, {} manuale, {} eșuate", s.ok, s.manual, s.failed);
+                println!(
+                    "Instalare: {} ok, {} manuale, {} eșuate",
+                    s.ok, s.manual, s.failed
+                );
             }
-            println!("{} fișiere de setări restaurate", pack::restore_settings(&paths, &file)?);
+            println!(
+                "{} fișiere de setări restaurate",
+                pack::restore_settings(&paths, &file)?
+            );
         }
         Cmd::Verify { app } => {
             let inst = install::load_installed(&paths);
             let id = app.map(|a| installed_id(&paths, &a)).transpose()?;
             for i in inst.iter().filter(|i| id.is_none_or(|x| x == i.id)) {
-                let live = i.exe.as_ref().map(|e| sig::SigInfo::of(&paths.apps().join(&i.slug).join(e)).label());
-                println!("{:<32} {}", i.name, live.or(i.signature.clone()).unwrap_or_else(|| "—".into()));
+                let live = i
+                    .exe
+                    .as_ref()
+                    .map(|e| sig::SigInfo::of(&paths.apps().join(&i.slug).join(e)).label());
+                println!(
+                    "{:<32} {}",
+                    i.name,
+                    live.or(i.signature.clone()).unwrap_or_else(|| "—".into())
+                );
             }
         }
         Cmd::SelfUpdate { check } => selfupdate::run(check, &|l| println!("{l}"))?,
@@ -752,7 +1043,9 @@ fn main() -> Result<()> {
             #[cfg(all(windows, feature = "tray"))]
             valiza::tray::run(paths)?;
             #[cfg(not(all(windows, feature = "tray")))]
-            anyhow::bail!("Tray-ul există doar pe Windows, în build-ul cu `cargo build --release --features tray`");
+            anyhow::bail!(
+                "Tray-ul există doar pe Windows, în build-ul cu `cargo build --release --features tray`"
+            );
         }
         Cmd::Uninstall { app } => {
             let id = installed_id(&paths, &app)?;
