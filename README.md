@@ -29,3 +29,12 @@ valiza menu               # or: valiza serve  (web UI)
 Apache-2.0 — [LICENSE](LICENSE)
 
 <sub>Independent project, not affiliated with PortableFreeware.com. The catalog is your personal index: do not redistribute it or use it for AI training.</sub>
+
+## Calitate și securitate
+
+- `cargo fmt --check`: **eșuat** (diferențe de formatare, neaplicate deliberat pentru a nu face modificări de cod).
+- Verificări locale rulate la 2026-12-18 (cargo 1.97): `cargo clippy -D warnings` și `cargo test` nu au apucat să se încheie (limită de timp depășită pe o mașină supraîncărcată) — nerulate; `cargo audit` nu este instalat — nerulat.
+
+- Raportarea vulnerabilităților: vezi [SECURITY.md](SECURITY.md) (alexio@trom.tf).
+- Dependențele sunt urmărite de Dependabot (`.github/dependabot.yml`); actualizările de versiune majoră sunt excluse automat.
+- Licență: Apache-2.0.
