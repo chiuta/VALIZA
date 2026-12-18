@@ -32,8 +32,8 @@ Apache-2.0 — [LICENSE](LICENSE)
 
 ## Calitate și securitate
 
-- `cargo fmt --check`: **eșuat** (diferențe de formatare, neaplicate deliberat pentru a nu face modificări de cod).
-- Verificări locale rulate la 2026-12-18 (cargo 1.97): `cargo clippy -D warnings` și `cargo test` nu au apucat să se încheie (limită de timp depășită pe o mașină supraîncărcată) — nerulate; `cargo audit` nu este instalat — nerulat.
+- `cargo fmt --check`: ok (după `cargo fmt`). `cargo clippy -j1 -- -D warnings`: ok. `cargo test -j1`: ok (20 teste). Rulat cu toolchain-ul `stable` (rustc/cargo 1.97.0), la 2026-12-18.
+- `cargo audit`: nerulat (nu este instalat în mediul de verificare).
 
 - Raportarea vulnerabilităților: vezi [SECURITY.md](SECURITY.md) (alexio@trom.tf).
 - Dependențele sunt urmărite de Dependabot (`.github/dependabot.yml`); actualizările de versiune majoră sunt excluse automat.
