@@ -812,9 +812,13 @@ fn main() -> Result<()> {
                     s.ok, s.manual, s.failed
                 );
             }
-            if prune {
+            if prune && !pl.missing.is_empty() {
+                println!("Nu am șters nimic: rezolvă întâi intrările negăsite în catalog.");
+            } else if prune {
                 if yes {
                     for id in &pl.prune {
+                        // settings survive in Backups/; a failed backup stops the removal
+                        backup::backup(&paths, *id)?;
                         install::uninstall(&paths, *id)?;
                     }
                     println!("{} aplicații șterse.", pl.prune.len());
@@ -1049,8 +1053,20 @@ fn main() -> Result<()> {
         }
         Cmd::Uninstall { app } => {
             let id = installed_id(&paths, &app)?;
+            let q = app.trim().to_lowercase();
+            let i = install::load_installed(&paths)
+                .into_iter()
+                .find(|i| i.id == id)
+                .ok_or_else(|| anyhow::anyhow!("'{app}' nu este instalată"))?;
+            // deleting needs the exact name, slug or id
+            anyhow::ensure!(
+                i.id.to_string() == q || i.slug == q || i.name.to_lowercase() == q,
+                "'{app}' nu e un nume exact; pentru ștergere scrie: {} (id {})",
+                i.name,
+                i.id
+            );
             install::uninstall(&paths, id)?;
-            println!("Șters.");
+            println!("Șters: {}.", i.name);
         }
         Cmd::Run { app } => install::run(&paths, installed_id(&paths, &app)?)?,
         Cmd::Serve { port, no_open } => ui::serve(paths, port, !no_open)?,
@@ -1070,11 +1086,28 @@ fn set_pin(paths: &Paths, app: &str, pin: bool) -> Result<()> {
 }
 
 fn installed_id(paths: &Paths, q: &str) -> Result<u32> {
-    let ql = q.to_lowercase();
+    let ql = q.trim().to_lowercase();
+    anyhow::ensure!(!ql.is_empty(), "lipsește numele aplicației");
     let v = install::load_installed(paths);
-    v.iter()
+    if let Some(i) = v
+        .iter()
         .find(|i| i.id.to_string() == ql || i.slug == ql || i.name.to_lowercase() == ql)
-        .or_else(|| v.iter().find(|i| i.name.to_lowercase().contains(&ql)))
-        .map(|i| i.id)
-        .ok_or_else(|| anyhow::anyhow!("'{q}' nu este instalată"))
+    {
+        return Ok(i.id);
+    }
+    let hits: Vec<_> = v
+        .iter()
+        .filter(|i| i.name.to_lowercase().contains(&ql))
+        .collect();
+    match hits.len() {
+        0 => anyhow::bail!("'{q}' nu este instalată"),
+        1 => Ok(hits[0].id),
+        _ => anyhow::bail!(
+            "'{q}' este ambiguu: {}",
+            hits.iter()
+                .map(|i| format!("{} ({})", i.name, i.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }

@@ -44,7 +44,13 @@ pub fn plan(cat: &Catalog, p: &Paths, m: &Manifest, inst: &[Installed]) -> Plan 
     for n in &m.apps {
         match cat.find(n) {
             Ok(a) => want.push(a.id),
-            Err(_) => plan.missing.push(n.clone()),
+            Err(_) => {
+                // an id missing from the catalog is still wanted
+                if let Ok(id) = n.trim().parse::<u32>() {
+                    want.push(id);
+                }
+                plan.missing.push(n.clone());
+            }
         }
     }
     let excluded: Vec<u32> = m
@@ -153,5 +159,11 @@ mod tests {
         assert_eq!(pl.update, vec![1]);
         assert_eq!(pl.prune, vec![4]);
         assert_eq!(pl.missing, vec!["Nope".to_string()]);
+        // a numeric id gone from the catalog is not pruned
+        let m = Manifest {
+            apps: vec!["99".into()],
+            ..Default::default()
+        };
+        assert!(plan(&cat, &p, &m, &[rec(99, "1", false)]).prune.is_empty());
     }
 }

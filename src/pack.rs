@@ -51,7 +51,8 @@ pub fn export(p: &Paths, ids: &[u32], out: &Path) -> Result<(usize, usize)> {
         File::create(out).with_context(|| format!("creating {}", out.display()))?,
     );
     let opt = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
     w.start_file("pack.json", opt)?;
     w.write_all(&serde_json::to_vec_pretty(&meta)?)?;
     let mut files = 0;

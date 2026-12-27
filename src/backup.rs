@@ -14,8 +14,6 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-const MAX_FILE: u64 = 200 * 1024 * 1024;
-
 pub(crate) fn manifest_path(p: &Paths, slug: &str) -> PathBuf {
     p.data().join("manifests").join(format!("{slug}.json"))
 }
@@ -72,14 +70,9 @@ pub fn user_files(p: &Paths, slug: &str, dir: &Path) -> Vec<String> {
     };
     walk(dir)
         .into_iter()
-        .filter(|(_, abs)| {
-            std::fs::metadata(abs)
-                .map(|m| m.len() <= MAX_FILE)
-                .unwrap_or(false)
-        })
         .filter(|(rel, abs)| {
             m.get(rel)
-                .is_none_or(|h| hash_file(abs).map(|x| &x != h).unwrap_or(false))
+                .is_none_or(|h| hash_file(abs).map(|x| &x != h).unwrap_or(true))
         })
         .map(|(rel, _)| rel)
         .collect()
@@ -100,15 +93,26 @@ pub fn backup(p: &Paths, id: u32) -> Result<Option<PathBuf>> {
     let out = p
         .backups()
         .join(format!("{}-{}.zip", inst.slug, now_unix()));
-    let mut w = zip::ZipWriter::new(File::create(&out)?);
-    let opt = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    for rel in files {
-        w.start_file(&rel, opt)?;
-        let mut f = File::open(dir.join(&rel))?;
-        std::io::copy(&mut f, &mut w)?;
+    // write under a temporary name so a failed backup is never taken for the latest one
+    let part = out.with_extension("part");
+    let write = || -> Result<()> {
+        let mut w = zip::ZipWriter::new(File::create(&part)?);
+        let opt = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        for rel in &files {
+            w.start_file(rel.as_str(), opt)?;
+            let mut f = File::open(dir.join(rel)).with_context(|| format!("nu pot citi {rel}"))?;
+            std::io::copy(&mut f, &mut w)?;
+        }
+        w.finish()?.flush()?;
+        Ok(())
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
     }
-    w.finish()?.flush()?;
+    std::fs::rename(&part, &out)?;
     Ok(Some(out))
 }
 
@@ -184,6 +188,12 @@ mod tests {
         assert_eq!(restore_file(&z, &dir).unwrap(), 2);
         assert_eq!(std::fs::read(dir.join("demo.ini")).unwrap(), b"a=2");
         assert!(dir.join("Data/profile.db").exists());
+        // large files are user data too
+        File::create(dir.join("Data/big.bin"))
+            .unwrap()
+            .set_len(201 * 1024 * 1024)
+            .unwrap();
+        assert!(user_files(&p, "demo-1", &dir).contains(&"Data/big.bin".to_string()));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

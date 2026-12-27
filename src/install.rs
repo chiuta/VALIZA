@@ -893,14 +893,20 @@ fn finish_install(
             app.name
         );
     }
-    // keep the user's settings across reinstall/update
-    let saved = if final_dir.exists() {
+    // keep the user's settings across reinstall/update; a failed backup stops here, old folder intact
+    let had_manifest = prev_rec.is_some() && crate::backup::manifest_path(paths, &slug).is_file();
+    let saved = if final_dir.exists() && prev_rec.is_some() {
         match crate::backup::backup(paths, app.id) {
-            Ok(Some(z)) => {
-                log(format!("⛁ setări salvate: {}", z.display()));
-                Some(z)
+            Ok(z) => {
+                if let Some(z) = &z {
+                    log(format!("⛁ setări salvate: {}", z.display()));
+                }
+                z
             }
-            _ => None,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&tmp_dir);
+                return Err(e.context("backup-ul setărilor a eșuat; instalarea veche e neatinsă"));
+            }
         }
     } else {
         None
@@ -912,15 +918,43 @@ fn finish_install(
         }
         _ => false,
     };
-    if !kept {
-        let _ = std::fs::remove_dir_all(&final_dir);
+    // never delete the old folder before the new one is in place: move it aside
+    let old_dir = paths
+        .apps()
+        .join(".old")
+        .join(format!("{slug}-{}", now_unix()));
+    let moved = !kept && final_dir.exists();
+    if moved {
+        std::fs::create_dir_all(paths.apps().join(".old"))?;
+        std::fs::rename(&final_dir, &old_dir).with_context(|| {
+            format!("nu pot muta Apps/{slug}; închide aplicația și încearcă din nou")
+        })?;
     }
-    std::fs::rename(&tmp_dir, &final_dir)?;
-    let _ = crate::backup::write_manifest(paths, &slug, &final_dir);
+    if let Err(e) = std::fs::rename(&tmp_dir, &final_dir) {
+        if moved {
+            let _ = std::fs::rename(&old_dir, &final_dir);
+        }
+        return Err(e.into());
+    }
+    if let Err(e) = crate::backup::write_manifest(paths, &slug, &final_dir) {
+        log(format!("⚠ manifestul nu a putut fi scris: {e:#}"));
+    }
+    let mut restored = true;
     if let Some(z) = saved {
         match crate::backup::restore_file(&z, &final_dir) {
             Ok(n) => log(format!("⛁ {n} fișiere de setări restaurate")),
-            Err(e) => log(format!("⚠ restaurarea setărilor a eșuat: {e:#}")),
+            Err(e) => {
+                restored = false;
+                log(format!("⚠ restaurarea setărilor a eșuat: {e:#}"));
+            }
+        }
+    }
+    if moved {
+        // without a manifest we cannot tell which files are the user's: keep the old folder
+        if had_manifest && restored {
+            let _ = std::fs::remove_dir_all(&old_dir);
+        } else {
+            log(format!("⚠ folderul vechi e păstrat: {}", old_dir.display()));
         }
     }
     if delete_src {
